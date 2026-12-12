@@ -1,0 +1,49 @@
+{
+  "id": "./",
+  "name": "શુભ પ્રસંગ ચોલ્લો & ભેટ રજીસ્ટર",
+  "short_name": "ચોલ્લો રજીસ્ટર",
+  "description": "દરેક શુભ પ્રસંગના વ્યવહાર, ચાંદલા અને ભેટની વ્યવસ્થિત નોંધ (100% ઓફલાઇન)",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "portrait",
+  "background_color": "#f3f4f6",
+  "theme_color": "#78350f",
+  "lang": "gu",
+  "dir": "ltr",
+  "categories": [
+    "finance",
+    "utilities",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
