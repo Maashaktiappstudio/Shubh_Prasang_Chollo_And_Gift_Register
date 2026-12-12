@@ -1,11 +1,8 @@
-[
-  {
-    "relation": [
-      "delegate_permission/common.handle_all_urls"
-    ],
-    "target": {
-      "namespace": "android_app",
-      "package_name": "io.github.maashaktiappstudio.twa",
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.maashaktiappstudio.twa",
         "sha256_cert_fingerprints": ["D6:83:71:97:D1:FF:54:D4:BF:79:97:D7:90:5D:FF:0D:90:B6:BF:66:C4:29:BA:02:E4:E7:5E:59:3E:78:E7:91"]
       }
     }]
