@@ -1,8 +1,0 @@
-[{
-      "relation": ["delegate_permission/common.handle_all_urls"],
-      "target": {
-        "namespace": "android_app",
-        "package_name": "app.vercel.shubhprasangcholloandgiftregister.twa",
-        "sha256_cert_fingerprints": ["C4:9F:8D:D8:86:10:F9:C6:8D:BB:B0:2B:63:2B:29:DB:79:2F:61:14:F0:82:BC:25:4E:8F:23:7E:22:24:98:53"]
-      }
-    }]
