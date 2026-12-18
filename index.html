@@ -2158,25 +2158,70 @@ input::placeholder, textarea::placeholder {
             }
 
             function initMobileBackButtonGuard() {
-                armBackHistoryGuard();
+                try {
+                    history.replaceState({ cholloAppGuard: true, root: true, ts: Date.now() }, '', location.href);
+                    history.pushState({ cholloAppGuard: true, guard1: true, ts: Date.now() }, '', location.href);
+                    history.pushState({ cholloAppGuard: true, guard2: true, ts: Date.now() }, '', location.href);
+                } catch (err) {}
 
-                const armOnceOnInteraction = function () {
-                    armBackHistoryGuard();
+                const rearmDoubleGuard = function () {
+                    if (allowDirectAppExit) return;
+                    try {
+                        history.pushState({ cholloAppGuard: true, guard1: true, ts: Date.now() }, '', location.href);
+                        history.pushState({ cholloAppGuard: true, guard2: true, ts: Date.now() }, '', location.href);
+                    } catch (err) {}
                 };
-                document.addEventListener('pointerdown', armOnceOnInteraction, { once: true, passive: true });
+
+                document.addEventListener('pointerdown', function () {
+                    if (!history.state || !history.state.cholloAppGuard) {
+                        rearmDoubleGuard();
+                    }
+                }, { passive: true });
 
                 window.addEventListener('popstate', function () {
-                    handleMobileBackAction(true);
+                    if (allowDirectAppExit) return;
+
+                    const kbDock = document.getElementById('inbuiltKeyboardDock');
+                    const entryModal = document.getElementById('entryScreenModal');
+                    const newOccModal = document.getElementById('newOccasionModal');
+                    const printModal = document.getElementById('printSelectionModal');
+
+                    const hadOverlayOrTab =
+                        (kbDock && !kbDock.classList.contains('hidden')) ||
+                        (entryModal && !entryModal.classList.contains('hidden')) ||
+                        (newOccModal && !newOccModal.classList.contains('hidden')) ||
+                        (printModal && !printModal.classList.contains('hidden')) ||
+                        (currentActiveTab !== 'register');
+
+                    handleMobileBackAction(false);
+
+                    if (!allowDirectAppExit) {
+                        if (hadOverlayOrTab) {
+                            rearmDoubleGuard();
+                        } else if ((Date.now() - lastBackPressTimestamp) < 2500) {
+                            try {
+                                history.pushState({ cholloAppGuard: true, exitReady: true, ts: Date.now() }, '', location.href);
+                            } catch (err) {}
+                        } else {
+                            rearmDoubleGuard();
+                        }
+                    }
                 });
 
-                try {
-                    const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
-                    if (capApp && typeof capApp.addListener === 'function') {
-                        capApp.addListener('backButton', function () {
-                            handleMobileBackAction(false);
-                        });
-                    }
-                } catch (err) {}
+                const attachCapacitorBack = function () {
+                    try {
+                        const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+                        if (capApp && typeof capApp.addListener === 'function' && !capApp._cholloBackBound) {
+                            capApp._cholloBackBound = true;
+                            capApp.addListener('backButton', function () {
+                                handleMobileBackAction(false);
+                            });
+                        }
+                    } catch (err) {}
+                };
+                attachCapacitorBack();
+                window.addEventListener('DOMContentLoaded', attachCapacitorBack, { once: true });
+                window.addEventListener('load', attachCapacitorBack, { once: true });
             }
 
             // ===================================================================
