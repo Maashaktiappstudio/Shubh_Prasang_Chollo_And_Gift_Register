@@ -52,6 +52,72 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Apply custom app icon from icon-512.png
+        run: |
+          if [ -f icon-512.png ]; then
+            python3 - << 'PYEOF'
+          import os, subprocess, sys
+          try:
+              from PIL import Image
+          except ImportError:
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "pillow"])
+              from PIL import Image
+
+          src = Image.open("icon-512.png").convert("RGBA")
+          densities = {
+              "mipmap-mdpi": (48, 108),
+              "mipmap-hdpi": (72, 162),
+              "mipmap-xhdpi": (96, 216),
+              "mipmap-xxhdpi": (144, 324),
+              "mipmap-xxxhdpi": (192, 432),
+          }
+          res_dir = "android/app/src/main/res"
+          for folder, (legacy_sz, fg_sz) in densities.items():
+              out_dir = os.path.join(res_dir, folder)
+              os.makedirs(out_dir, exist_ok=True)
+              icon_legacy = src.resize((legacy_sz, legacy_sz), Image.LANCZOS)
+              icon_legacy.save(os.path.join(out_dir, "ic_launcher.png"))
+              icon_legacy.save(os.path.join(out_dir, "ic_launcher_round.png"))
+
+              fg_canvas = Image.new("RGBA", (fg_sz, fg_sz), (120, 53, 15, 255))
+              inner_sz = int(fg_sz * 0.72)
+              inner = src.resize((inner_sz, inner_sz), Image.LANCZOS)
+              offset = (fg_sz - inner_sz) // 2
+              fg_canvas.paste(inner, (offset, offset), inner)
+              fg_canvas.save(os.path.join(out_dir, "ic_launcher_foreground.png"))
+
+          bg_xml = os.path.join(res_dir, "values", "ic_launcher_background.xml")
+          with open(bg_xml, "w", encoding="utf-8") as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#78350f</color>\n</resources>\n')
+          print("Custom icons applied successfully!")
+          PYEOF
+          fi
+
+      - name: Fix Android Status Bar & Navigation Bar overlap
+        run: |
+          cat << 'EOF' > android/app/src/main/res/values/styles.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
+                  <item name="colorPrimary">@color/colorPrimary</item>
+                  <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
+                  <item name="colorAccent">@color/colorAccent</item>
+              </style>
+              <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+                  <item name="windowActionBar">false</item>
+                  <item name="windowNoTitle">true</item>
+                  <item name="android:background">@null</item>
+                  <item name="android:statusBarColor">#78350f</item>
+                  <item name="android:navigationBarColor">#0f172a</item>
+                  <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+              </style>
+              <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+                  <item name="android:background">@drawable/splash</item>
+                  <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+              </style>
+          </resources>
+          EOF
+
       - name: Decode keystore from GitHub Secrets
         run: |
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > android/app/chollo-release.jks
