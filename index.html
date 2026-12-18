@@ -643,6 +643,32 @@ input::placeholder, textarea::placeholder {
             bottom: calc(16px + env(safe-area-inset-bottom, 0px));
         }
 
+
+        @keyframes kbBlink {
+            0%, 49% { opacity: 1; }
+            50%, 100% { opacity: 0; }
+        }
+        .kb-cursor-bar {
+            display: inline-block;
+            width: 2px;
+            height: 1.1em;
+            background-color: #fbbf24;
+            vertical-align: -0.18em;
+            margin: 0 0.5px;
+            animation: kbBlink 0.9s step-end infinite;
+            pointer-events: none;
+        }
+        #kbFloatingInputCaret {
+            position: fixed;
+            width: 2.5px;
+            background-color: #b45309;
+            border-radius: 2px;
+            pointer-events: none;
+            z-index: 48;
+            display: none;
+            animation: kbBlink 0.9s step-end infinite;
+        }
+
         .kb-key:active {
             transform: scale(0.94);
         }
@@ -1860,6 +1886,15 @@ input::placeholder, textarea::placeholder {
 
             <!-- LAYOUT B: COMPACT NUMBER & DATE KEYBOARD -->
             <div id="kbLayoutNumber" class="hidden p-1.5 space-y-1">
+                <!-- Quick Special Characters Row -->
+                <div class="gap-1" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));">
+                    <button type="button" data-action="kb-char" data-val="₹" class="kb-key bg-amber-700 hover:bg-amber-600 text-white font-extrabold text-base py-1.5 rounded-lg" title="રૂપિયા">₹</button>
+                    <button type="button" data-action="kb-char" data-val="+" class="kb-key bg-slate-700 hover:bg-slate-600 text-amber-300 font-extrabold text-base py-1.5 rounded-lg">+</button>
+                    <button type="button" data-action="kb-char" data-val="-" class="kb-key bg-slate-700 hover:bg-slate-600 text-amber-300 font-extrabold text-base py-1.5 rounded-lg">-</button>
+                    <button type="button" data-action="kb-char" data-val="(" class="kb-key bg-slate-700 hover:bg-slate-600 text-amber-300 font-extrabold text-base py-1.5 rounded-lg">(</button>
+                    <button type="button" data-action="kb-char" data-val=")" class="kb-key bg-slate-700 hover:bg-slate-600 text-amber-300 font-extrabold text-base py-1.5 rounded-lg">)</button>
+                    <button type="button" data-action="kb-char" data-val="&amp;" class="kb-key bg-slate-700 hover:bg-slate-600 text-amber-300 font-extrabold text-base py-1.5 rounded-lg">&amp;</button>
+                </div>
                 <div class="grid grid-cols-3 gap-1">
                     <button type="button" data-action="kb-char" data-val="1" class="kb-key bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-lg py-2 rounded-lg">1</button>
                     <button type="button" data-action="kb-char" data-val="2" class="kb-key bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-lg py-2 rounded-lg">2</button>
@@ -1877,6 +1912,9 @@ input::placeholder, textarea::placeholder {
             </div>
         </div>
     </div>
+
+    <!-- Custom Blinking Cursor Overlay for Active In-Built Keyboard Input -->
+    <div id="kbFloatingInputCaret" class="no-print" aria-hidden="true"></div>
 
     <!-- Toast Notification -->
     <div id="toastBanner" class="fixed bottom-4 left-1/2 -translate-x-1/2 bg-gray-900 text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xl z-50 opacity-0 pointer-events-none transition-opacity duration-200 max-w-[92vw] text-center no-print"></div>
@@ -2576,7 +2614,7 @@ input::placeholder, textarea::placeholder {
             function applySystemKeyboardSuppression() {
                 document.querySelectorAll('[data-kb]').forEach(el => {
                     if (inbuiltKbEnabled) {
-                        el.removeAttribute('readonly');
+                        el.setAttribute('readonly', 'readonly');
                         el.setAttribute('inputmode', 'none');
                         el.setAttribute('virtualkeyboardpolicy', 'manual');
                     } else {
@@ -2622,36 +2660,70 @@ input::placeholder, textarea::placeholder {
                 updateKbLivePreview();
             }
 
+            function updateFloatingInputCaret() {
+                const caretEl = document.getElementById('kbFloatingInputCaret');
+                if (!caretEl) return;
+                const dock = document.getElementById('inbuiltKeyboardDock');
+                if (!inbuiltKbEnabled || !activeKbTargetEl || !dock || dock.classList.contains('hidden')) {
+                    caretEl.style.display = 'none';
+                    return;
+                }
+                const el = activeKbTargetEl;
+                const rect = el.getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0) {
+                    caretEl.style.display = 'none';
+                    return;
+                }
+                const style = window.getComputedStyle(el);
+                const padLeft = parseFloat(style.paddingLeft) || 0;
+                const padRight = parseFloat(style.paddingRight) || 0;
+                const borderLeft = parseFloat(style.borderLeftWidth) || 0;
+                const fontSize = parseFloat(style.fontSize) || 15;
+                const lineHeight = fontSize * 1.35;
+
+                const val = el.value || '';
+                const pos = getKbCursorPos(el);
+                const beforeText = val.slice(0, pos);
+
+                const canvas = getCaretPosFromClickInInput._canvas || (getCaretPosFromClickInInput._canvas = document.createElement('canvas'));
+                const ctx = canvas.getContext('2d');
+                ctx.font = style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+
+                let xOffset = padLeft + borderLeft + ctx.measureText(beforeText).width - (el.scrollLeft || 0);
+                const minX = rect.left + borderLeft + 2;
+                const maxX = rect.right - padRight - 2;
+                let leftPos = rect.left + xOffset;
+                if (leftPos < minX) leftPos = minX;
+                if (leftPos > maxX) leftPos = maxX;
+
+                // Vertical placement: for single-line input center vertically; for textarea align near first line
+                let topPos = rect.top + (rect.height - lineHeight) / 2;
+                if (el.tagName === 'TEXTAREA') {
+                    const padTop = parseFloat(style.paddingTop) || 8;
+                    topPos = rect.top + padTop;
+                }
+
+                caretEl.style.left = leftPos + 'px';
+                caretEl.style.top = topPos + 'px';
+                caretEl.style.height = Math.max(18, Math.min(26, lineHeight)) + 'px';
+                caretEl.style.display = 'block';
+            }
+
             function updateKbLivePreview() {
                 const previewEl = document.getElementById('kbLivePreviewText');
                 if (!previewEl || !activeKbTargetEl) return;
                 const val = activeKbTargetEl.value || '';
                 const fldName = FIELD_LABELS[activeKbTargetEl.id] || 'લખાણ';
                 if (!val) {
-                    previewEl.textContent = fldName + ' |';
+                    previewEl.innerHTML = escapeHtml(fldName) + ' <span class="kb-cursor-bar"></span>';
+                    updateFloatingInputCaret();
                     return;
                 }
                 const pos = getKbCursorPos(activeKbTargetEl);
-                let html = '';
-                let charOffset = 0;
-                const chars = Array.from(val);
-                let cursorRendered = false;
-
-                for (let i = 0; i < chars.length; i++) {
-                    if (!cursorRendered && charOffset >= pos) {
-                        html += '<span style="display:inline-block;width:2px;height:14px;background:#fbbf24;vertical-align:middle;margin:0 1px;"></span>';
-                        cursorRendered = true;
-                    }
-                    const ch = chars[i];
-                    const nextOffset = charOffset + ch.length;
-                    const displayCh = (ch === ' ') ? '&nbsp;' : escapeHtml(ch);
-                    html += `<span data-kb-pos="${nextOffset}" style="display:inline-block;cursor:pointer;padding:2px 0;">${displayCh}</span>`;
-                    charOffset = nextOffset;
-                }
-                if (!cursorRendered) {
-                    html += '<span style="display:inline-block;width:2px;height:14px;background:#fbbf24;vertical-align:middle;margin:0 1px;"></span>';
-                }
-                previewEl.innerHTML = html;
+                const before = val.slice(0, pos);
+                const after = val.slice(pos);
+                previewEl.innerHTML = escapeHtml(before) + '<span class="kb-cursor-bar"></span>' + escapeHtml(after);
+                updateFloatingInputCaret();
             }
 
             function renderKbQuickVillagesBar() {
@@ -2687,7 +2759,47 @@ input::placeholder, textarea::placeholder {
                 }
             }
 
-            function openInbuiltKeyboardFor(el) {
+            function getCaretPosFromClickInInput(el, clientX) {
+                if (!el) return 0;
+                const val = el.value || '';
+                if (!val) return 0;
+                try {
+                    const rect = el.getBoundingClientRect();
+                    const style = window.getComputedStyle(el);
+                    const padLeft = parseFloat(style.paddingLeft) || 0;
+                    const scrollLeft = el.scrollLeft || 0;
+                    const targetX = (clientX - rect.left) - padLeft + scrollLeft;
+                    if (targetX <= 0) return 0;
+
+                    const canvas = getCaretPosFromClickInInput._canvas || (getCaretPosFromClickInInput._canvas = document.createElement('canvas'));
+                    const ctx = canvas.getContext('2d');
+                    ctx.font = style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+
+                    let bestPos = val.length;
+                    let bestDiff = Infinity;
+                    let offset = 0;
+                    const chars = Array.from(val);
+
+                    // check position 0
+                    bestDiff = Math.abs(targetX - 0);
+                    bestPos = 0;
+
+                    for (let i = 0; i < chars.length; i++) {
+                        offset += chars[i].length;
+                        const w = ctx.measureText(val.slice(0, offset)).width;
+                        const diff = Math.abs(targetX - w);
+                        if (diff < bestDiff) {
+                            bestDiff = diff;
+                            bestPos = offset;
+                        }
+                    }
+                    return bestPos;
+                } catch (err) {
+                    return val.length;
+                }
+            }
+
+            function openInbuiltKeyboardFor(el, forcedCursorPos) {
                 if (!el || !inbuiltKbEnabled) return;
                 const dock = document.getElementById('inbuiltKeyboardDock');
                 const wasHidden = dock.classList.contains('hidden');
@@ -2700,7 +2812,9 @@ input::placeholder, textarea::placeholder {
                 if (labelEl) labelEl.textContent = FIELD_LABELS[el.id] || 'લખાણ લખો';
 
                 const valLen = (el.value || '').length;
-                if (typeof el.selectionStart === 'number' && el.selectionStart >= 0 && el.selectionStart <= valLen) {
+                if (typeof forcedCursorPos === 'number' && forcedCursorPos >= 0 && forcedCursorPos <= valLen) {
+                    activeKbCursorPos = forcedCursorPos;
+                } else if (typeof el.selectionStart === 'number' && el.selectionStart >= 0 && el.selectionStart <= valLen) {
                     activeKbCursorPos = el.selectionStart;
                 } else {
                     activeKbCursorPos = valLen;
@@ -2735,19 +2849,25 @@ input::placeholder, textarea::placeholder {
                 }
 
                 try {
-                    el.focus({ preventScroll: true });
+                    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+                        document.activeElement.blur();
+                    }
                     syncNativeSelectionCursor(el);
                 } catch (err) {}
+                updateFloatingInputCaret();
                 setTimeout(() => {
                     try {
                         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     } catch (err) {}
+                    setTimeout(updateFloatingInputCaret, 260);
                 }, 60);
             }
 
             function hideInbuiltKeyboard() {
                 document.getElementById('inbuiltKeyboardDock').classList.add('hidden');
                 document.querySelectorAll('.kb-active-field').forEach(item => item.classList.remove('kb-active-field'));
+                const caretEl = document.getElementById('kbFloatingInputCaret');
+                if (caretEl) caretEl.style.display = 'none';
 
                 const mainCont = document.getElementById('mainScrollContainer');
                 if (mainCont) mainCont.classList.remove('pb-80');
@@ -2796,7 +2916,7 @@ input::placeholder, textarea::placeholder {
             function kbInsertText(textToInsert, isWholeWord) {
                 if (!activeKbTargetEl) return;
                 const pureDigitFields = ['amountInput', 'blankRowsInput', 'printModalBlankRowsInput'];
-                if (textToInsert === '/' && pureDigitFields.includes(activeKbTargetEl.id)) {
+                if (['/', '₹', '+', '-', '(', ')', '&'].includes(textToInsert) && pureDigitFields.includes(activeKbTargetEl.id)) {
                     return;
                 }
                 const cur = activeKbTargetEl.value || '';
@@ -4427,7 +4547,9 @@ input::placeholder, textarea::placeholder {
 
                 window.addEventListener('scroll', function () {
                     lastPageScrollTime = Date.now();
+                    updateFloatingInputCaret();
                 }, { passive: true, capture: true });
+                window.addEventListener('resize', updateFloatingInputCaret, { passive: true });
 
                 // Track drag movement so any swipe/scroll gesture blocks keyboard open
                 let dragStartX = 0;
@@ -4520,25 +4642,36 @@ input::placeholder, textarea::placeholder {
                     }
                 });
 
-                // Tapping directly on any character in the keyboard live preview bar jumps cursor there
+                // Tapping directly anywhere on the unbroken live preview bar jumps cursor there
                 document.addEventListener('click', function (e) {
-                    const posSpan = e.target.closest('[data-kb-pos]');
-                    if (posSpan && activeKbTargetEl) {
-                        const targetPos = parseInt(posSpan.dataset.kbPos, 10);
-                        if (!isNaN(targetPos)) {
-                            activeKbCursorPos = targetPos;
-                            syncNativeSelectionCursor(activeKbTargetEl);
-                            updateKbLivePreview();
-                        }
-                        return;
-                    }
                     const previewBar = e.target.closest('#kbLivePreviewText');
                     if (previewBar && activeKbTargetEl) {
+                        const val = activeKbTargetEl.value || '';
+                        if (!val) return;
                         const rect = previewBar.getBoundingClientRect();
-                        if (e.clientX <= rect.left + 12) {
+                        const style = window.getComputedStyle(previewBar);
+                        const targetX = (e.clientX - rect.left) + (previewBar.scrollLeft || 0);
+                        if (targetX <= 4) {
                             activeKbCursorPos = 0;
                         } else {
-                            activeKbCursorPos = (activeKbTargetEl.value || '').length;
+                            const canvas = getCaretPosFromClickInInput._canvas || (getCaretPosFromClickInInput._canvas = document.createElement('canvas'));
+                            const ctx = canvas.getContext('2d');
+                            ctx.font = style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+                            let bestPos = val.length;
+                            let bestDiff = Math.abs(targetX - 0);
+                            bestPos = 0;
+                            let offset = 0;
+                            const chars = Array.from(val);
+                            for (let i = 0; i < chars.length; i++) {
+                                offset += chars[i].length;
+                                const w = ctx.measureText(val.slice(0, offset)).width;
+                                const diff = Math.abs(targetX - w);
+                                if (diff < bestDiff) {
+                                    bestDiff = diff;
+                                    bestPos = offset;
+                                }
+                            }
+                            activeKbCursorPos = bestPos;
                         }
                         syncNativeSelectionCursor(activeKbTargetEl);
                         updateKbLivePreview();
@@ -4562,13 +4695,9 @@ input::placeholder, textarea::placeholder {
                     }
                     const kbField = e.target.closest('[data-kb]');
                     if (kbField && inbuiltKbEnabled) {
-                        setTimeout(function () {
-                            openInbuiltKeyboardFor(kbField);
-                            if (typeof kbField.selectionStart === 'number') {
-                                activeKbCursorPos = kbField.selectionStart;
-                                updateKbLivePreview();
-                            }
-                        }, 0);
+                        e.preventDefault();
+                        const caretPos = getCaretPosFromClickInInput(kbField, e.clientX);
+                        openInbuiltKeyboardFor(kbField, caretPos);
                         return;
                     }
                 });
