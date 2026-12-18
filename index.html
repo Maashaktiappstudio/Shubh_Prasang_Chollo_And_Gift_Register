@@ -2,7 +2,7 @@
 <html lang="gu">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="theme-color" content="#78350f">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -620,6 +620,29 @@ input::placeholder, textarea::placeholder {
             -webkit-user-select: none;
             touch-action: manipulation;
         }
+
+        /* === ANDROID SAFE AREA (STATUS BAR & 3-BUTTON NAV BAR) === */
+        .sticky-top-shell {
+            padding-top: env(safe-area-inset-top, 0px);
+        }
+        #entryScreenModal > div:first-child {
+            padding-top: calc(12px + env(safe-area-inset-top, 0px));
+        }
+        #newOccasionModal,
+        #printSelectionModal {
+            padding-top: max(12px, env(safe-area-inset-top, 0px));
+            padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+        }
+        #inbuiltKeyboardDock {
+            padding-bottom: max(12px, env(safe-area-inset-bottom, 12px));
+        }
+        #mainScrollContainer {
+            padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
+        }
+        #toastBanner {
+            bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+        }
+
         .kb-key:active {
             transform: scale(0.94);
         }
@@ -1707,42 +1730,40 @@ input::placeholder, textarea::placeholder {
     <!-- =================================================================== -->
     <div id="inbuiltKeyboardDock" class="fixed bottom-0 inset-x-0 bg-slate-900 text-white z-50 hidden shadow-2xl border-t-2 border-amber-500 no-print">
         <div class="max-w-2xl mx-auto">
-            <!-- Single-Line Top Control & Live Preview Bar -->
-            <div class="bg-slate-800 px-2 py-1 flex items-center justify-between gap-1.5 border-b border-slate-700">
-                <div class="flex items-center gap-1.5 min-w-0 flex-1">
-                    <span id="kbModeIndicator" class="bg-amber-500 text-slate-950 text-[10px] font-extrabold px-1.5 py-0.5 rounded shrink-0">
-                        અ ક ખ
-                    </span>
-                    <span id="kbActiveFieldLabel" class="hidden"></span>
-                    <div id="kbLivePreviewText" class="text-amber-300 text-xs font-extrabold truncate flex-1 text-left">|</div>
-                </div>
-
-                <div class="flex items-center gap-1 shrink-0">
-                    <button type="button" data-action="kb-cursor-left"
-                        class="kb-key bg-slate-700 hover:bg-slate-600 text-amber-300 text-xs font-extrabold px-2 py-1 rounded-lg border border-slate-600"
-                        title="કરસર ડાબી બાજુ ખસેડો">◀</button>
-                    <button type="button" data-action="kb-cursor-right"
-                        class="kb-key bg-slate-700 hover:bg-slate-600 text-amber-300 text-xs font-extrabold px-2 py-1 rounded-lg border border-slate-600"
-                        title="કરસર જમણી બાજુ ખસેડો">▶</button>
-                    <button type="button" data-action="kb-switch-layout"
-                        class="kb-key bg-slate-700 hover:bg-slate-600 text-amber-300 text-[11px] font-extrabold px-2 py-1 rounded-lg border border-slate-600">
-                        123 / અકખ
-                    </button>
-                    <button type="button" data-action="kb-use-system"
-                        class="kb-key bg-slate-700 hover:bg-slate-600 text-sky-300 text-[11px] font-extrabold px-2 py-1 rounded-lg border border-slate-600"
-                        title="મોબાઈલનું ફોન કીબોર્ડ ખોલો">
-                        📱 ફોન
-                    </button>
-                    <button type="button" data-action="kb-next-field"
-                        class="kb-key bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold px-2 py-1 rounded-lg">
-                        આગળ ➔
-                    </button>
-                    <button type="button" data-action="kb-hide"
-                        class="kb-key bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold px-2 py-1 rounded-lg"
-                        title="કીબોર્ડ બંધ કરો">
-                        ✖
-                    </button>
-                </div>
+            <!-- Row 1: Full-Width Live Preview & Clickable Cursor Bar -->
+            <div class="bg-slate-950 px-2.5 py-1.5 flex items-center gap-2 border-b border-slate-700">
+                <span id="kbModeIndicator" class="bg-amber-500 text-slate-950 text-[11px] font-extrabold px-2 py-0.5 rounded shrink-0">
+                    અ ક ખ
+                </span>
+                <span id="kbActiveFieldLabel" class="hidden"></span>
+                <div id="kbLivePreviewText" class="text-amber-300 text-sm font-extrabold overflow-x-auto whitespace-nowrap flex-1 text-left">|</div>
+            </div>
+            <!-- Row 2: Spaced Control Buttons Bar -->
+            <div class="bg-slate-800 px-1.5 py-1 flex items-center justify-between gap-1 border-b border-slate-700">
+                <button type="button" data-action="kb-cursor-left"
+                    class="kb-key flex-1 bg-slate-700 hover:bg-slate-600 text-amber-300 text-xs font-extrabold py-1.5 px-2 rounded-lg border border-slate-600"
+                    title="કરસર ડાબી બાજુ ખસેડો">◀</button>
+                <button type="button" data-action="kb-cursor-right"
+                    class="kb-key flex-1 bg-slate-700 hover:bg-slate-600 text-amber-300 text-xs font-extrabold py-1.5 px-2 rounded-lg border border-slate-600"
+                    title="કરસર જમણી બાજુ ખસેડો">▶</button>
+                <button type="button" data-action="kb-switch-layout"
+                    class="kb-key bg-slate-700 hover:bg-slate-600 text-amber-300 text-[11px] font-extrabold py-1.5 px-2.5 rounded-lg border border-slate-600 whitespace-nowrap">
+                    123 / અકખ
+                </button>
+                <button type="button" data-action="kb-use-system"
+                    class="kb-key bg-slate-700 hover:bg-slate-600 text-sky-300 text-[11px] font-extrabold py-1.5 px-2.5 rounded-lg border border-slate-600 whitespace-nowrap"
+                    title="મોબાઈલનું ફોન કીબોર્ડ ખોલો">
+                    📱 ફોન
+                </button>
+                <button type="button" data-action="kb-next-field"
+                    class="kb-key bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold py-1.5 px-2.5 rounded-lg whitespace-nowrap">
+                    આગળ ➔
+                </button>
+                <button type="button" data-action="kb-hide"
+                    class="kb-key bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold py-1.5 px-2.5 rounded-lg"
+                    title="કીબોર્ડ બંધ કરો">
+                    ✖
+                </button>
             </div>
 
             <!-- Quick Saved Villages Strip (Shown automatically when typing Village) -->
