@@ -47,7 +47,7 @@ jobs:
       - name: Initialize Capacitor Android project
         run: |
           npm init -y
-          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7
           npx cap init "Shubh Prasang Chollo" "com.maashakti.chollo" --web-dir=www
           npx cap add android
           npx cap sync android
@@ -179,3 +179,4 @@ jobs:
             dist/*.apk
             dist/*.aab
           fail_on_unmatched_files: true
+
