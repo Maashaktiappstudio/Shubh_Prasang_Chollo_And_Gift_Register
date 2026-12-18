@@ -1314,6 +1314,16 @@ input::placeholder, textarea::placeholder {
                                             class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs sm:text-sm py-3 px-4 rounded-xl shadow-sm transition">
                                             ☁️ સંપૂર્ણ બેકઅપ ફાઈલ (JSON) સેવ કરો
                                         </button>
+                                        <div class="grid grid-cols-2 gap-2">
+                                            <button type="button" data-action="copy-json-backup"
+                                                class="bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs py-2.5 px-3 rounded-xl transition">
+                                                📋 JSON કોપી કરો
+                                            </button>
+                                            <button type="button" data-action="share-json-backup"
+                                                class="bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs py-2.5 px-3 rounded-xl transition">
+                                                📤 JSON શેર કરો
+                                            </button>
+                                        </div>
 
                                         <label class="w-full bg-gray-100 hover:bg-gray-200 text-gray-800 border border-gray-300 font-extrabold text-xs sm:text-sm py-3 px-4 rounded-xl flex items-center justify-center gap-2 cursor-pointer transition">
                                             <span>📤 જૂની બેકઅપ ફાઈલ અપલોડ (રીસ્ટોર) કરો</span>
@@ -5047,6 +5057,65 @@ input::placeholder, textarea::placeholder {
                         case 'export-current-csv': exportCurrentOccasionCSV(); break;
                         case 'export-all-csv': exportAllOccasionsCSV(); break;
                         case 'download-json-backup': downloadJsonBackup(); break;
+                        case 'copy-json-backup': {
+                            const jsonStr = JSON.stringify(appState, null, 2);
+                            if (navigator.clipboard && navigator.clipboard.writeText) {
+                                navigator.clipboard.writeText(jsonStr)
+                                    .then(() => showToast('JSON બેકઅપ કોપી થઈ ગયો!'))
+                                    .catch(() => showToast('કોપી થઈ શક્યું નહીં.'));
+                            } else {
+                                showToast('આ ડિવાઈસમાં Clipboard ઉપલબ્ધ નથી.');
+                            }
+                            break;
+                        }
+                        case 'share-json-backup': {
+                            const dateTag = new Date().toISOString().slice(0, 10);
+                            const filename = `Shubh_Prasang_Chollo_Backup_${dateTag}.json`;
+                            const jsonStr = JSON.stringify(appState, null, 2);
+
+                            if (window.AndroidDownloadBridge && typeof window.AndroidDownloadBridge.shareText === 'function') {
+                                try {
+                                    window.AndroidDownloadBridge.shareText(filename, jsonStr);
+                                    showToast('શેર મેનૂ ખોલ્યું...');
+                                    break;
+                                } catch (err) {}
+                            }
+
+                            try {
+                                const file = new File([jsonStr], filename, { type: 'application/json' });
+                                if (navigator.share && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+                                    navigator.share({ files: [file], title: filename }).catch((err) => {
+                                        if (err && err.name !== 'AbortError') {
+                                            if (navigator.clipboard && navigator.clipboard.writeText) {
+                                                navigator.clipboard.writeText(jsonStr).catch(() => {});
+                                            }
+                                            downloadTextFile(filename, jsonStr, 'application/json');
+                                            showToast('શેર ન થયું, JSON કોપી અને ડાઉનલોડ પ્રયાસ કર્યો.');
+                                        }
+                                    });
+                                    break;
+                                }
+                            } catch (err) {}
+
+                            if (navigator.share) {
+                                navigator.share({ title: filename, text: jsonStr }).catch((err) => {
+                                    if (err && err.name !== 'AbortError') {
+                                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                                            navigator.clipboard.writeText(jsonStr).catch(() => {});
+                                        }
+                                        downloadTextFile(filename, jsonStr, 'application/json');
+                                        showToast('શેર ન થયું, JSON કોપી કર્યું છે.');
+                                    }
+                                });
+                            } else {
+                                if (navigator.clipboard && navigator.clipboard.writeText) {
+                                    navigator.clipboard.writeText(jsonStr).catch(() => {});
+                                }
+                                downloadTextFile(filename, jsonStr, 'application/json');
+                                showToast('આ APK/બ્રાઉઝરમાં Share ઉપલબ્ધ નથી — JSON કોપી અને સેવ પ્રયાસ કર્યો.');
+                            }
+                            break;
+                        }
                         case 'clear-all-step-1':
                             document.getElementById('clearAllStep1Btn').classList.add('hidden');
                             document.getElementById('clearAllStep2Box').classList.remove('hidden');
