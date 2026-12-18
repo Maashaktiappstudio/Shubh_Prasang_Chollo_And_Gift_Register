@@ -47,7 +47,7 @@ jobs:
       - name: Initialize Capacitor Android project
         run: |
           npm init -y
-          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7 @capacitor/filesystem@7 @capacitor/share@7
           npx cap init "Shubh Prasang Chollo" "com.maashakti.chollo" --web-dir=www
           npx cap add android
           npx cap sync android
@@ -115,40 +115,73 @@ jobs:
           </resources>
           EOF
 
-      - name: Patch MainActivity for WebView Downloads
+      - name: Configure FileProvider paths and Manifest
+        run: |
+          mkdir -p android/app/src/main/res/xml
+          cat << 'EOF' > android/app/src/main/res/xml/file_paths.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths xmlns:android="http://schemas.android.com/apk/res/android">
+              <cache-path name="shared_backups" path="backups/" />
+              <external-files-path name="external_files" path="." />
+          </paths>
+          EOF
+
+          python3 - << 'PYEOF'
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              xml = f.read()
+
+          provider_block = """        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>"""
+
+          if "androidx.core.content.FileProvider" not in xml:
+              xml = xml.replace("</application>", provider_block + "\n    </application>", 1)
+
+          with open(manifest_path, "w", encoding="utf-8") as f:
+              f.write(xml)
+          print("AndroidManifest updated with FileProvider.")
+          PYEOF
+
+      - name: Patch MainActivity for Scoped Storage Downloads, Share & Print
         run: |
           cat << 'EOF' > android/app/src/main/java/com/maashakti/chollo/MainActivity.java
           package com.maashakti.chollo;
 
-          import android.Manifest;
-          import android.content.pm.PackageManager;
+          import android.content.ContentResolver;
+          import android.content.ContentValues;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
           import android.os.Environment;
+          import android.print.PrintAttributes;
+          import android.print.PrintDocumentAdapter;
+          import android.print.PrintManager;
+          import android.provider.MediaStore;
           import android.util.Base64;
           import android.webkit.DownloadListener;
           import android.webkit.JavascriptInterface;
           import android.webkit.WebView;
           import android.widget.Toast;
-          import androidx.core.app.ActivityCompat;
-          import androidx.core.content.ContextCompat;
+          import androidx.core.content.FileProvider;
           import com.getcapacitor.BridgeActivity;
           import java.io.File;
           import java.io.FileOutputStream;
+          import java.io.OutputStream;
           import java.net.URLDecoder;
 
           public class MainActivity extends BridgeActivity {
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
-
-                  if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
-                      if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                              != PackageManager.PERMISSION_GRANTED) {
-                          ActivityCompat.requestPermissions(this,
-                                  new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1001);
-                      }
-                  }
 
                   WebView webView = getBridge().getWebView();
                   webView.addJavascriptInterface(new DownloadBridge(), "AndroidDownloadBridge");
@@ -159,14 +192,15 @@ jobs:
                           String filename = "backup.json";
                           if (contentDisposition != null && contentDisposition.contains("filename=")) {
                               String part = contentDisposition.split("filename=")[1];
-                              filename = part.replace("\"", "").trim();
+                              filename = part.replace("\"", "").replace(";", "").trim();
                           }
                           if (url.startsWith("data:")) {
-                              saveDataUrlToDownloads(url, filename);
+                              saveDataUrlToDownloads(url, filename, mimetype);
                           } else if (url.startsWith("blob:")) {
+                              String safeName = filename.replace("'", "");
                               String js = "(function(){" +
                                   "fetch('" + url + "').then(r=>r.text()).then(t=>{" +
-                                  "AndroidDownloadBridge.saveText('" + filename.replace("'", "") + "', t);" +
+                                  "AndroidDownloadBridge.saveText('" + safeName + "', t);" +
                                   "});" +
                                   "})();";
                               webView.evaluateJavascript(js, null);
@@ -175,7 +209,7 @@ jobs:
                   });
               }
 
-              private void saveDataUrlToDownloads(String dataUrl, String filename) {
+              private void saveDataUrlToDownloads(String dataUrl, String filename, String mimeType) {
                   try {
                       int comma = dataUrl.indexOf(',');
                       if (comma == -1) return;
@@ -187,20 +221,47 @@ jobs:
                       } else {
                           bytes = URLDecoder.decode(data, "UTF-8").getBytes("UTF-8");
                       }
-                      writeBytesToDownloads(filename, bytes);
+                      writeBytesToDownloads(filename, bytes, mimeType);
                   } catch (Exception e) {
                       runOnUiThread(() -> Toast.makeText(this, "ડાઉનલોડમાં ભૂલ આવી", Toast.LENGTH_SHORT).show());
                   }
               }
 
-              private void writeBytesToDownloads(String filename, byte[] bytes) {
+              private void writeBytesToDownloads(String filename, byte[] bytes, String mimeType) {
+                  String resolvedMime = (mimeType == null || mimeType.trim().isEmpty())
+                          ? (filename.endsWith(".csv") ? "text/csv" : "application/json")
+                          : mimeType;
                   try {
-                      File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                      if (!dir.exists()) dir.mkdirs();
-                      File outFile = new File(dir, filename);
-                      try (FileOutputStream fos = new FileOutputStream(outFile)) {
-                          fos.write(bytes);
-                          fos.flush();
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          ContentResolver resolver = getContentResolver();
+                          ContentValues values = new ContentValues();
+                          values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
+                          values.put(MediaStore.Downloads.MIME_TYPE, resolvedMime);
+                          values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                          values.put(MediaStore.Downloads.IS_PENDING, 1);
+
+                          Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                          if (uri == null) throw new IllegalStateException("MediaStore URI null");
+
+                          try (OutputStream os = resolver.openOutputStream(uri)) {
+                              if (os == null) throw new IllegalStateException("OutputStream null");
+                              os.write(bytes);
+                              os.flush();
+                          }
+
+                          values.clear();
+                          values.put(MediaStore.Downloads.IS_PENDING, 0);
+                          resolver.update(uri, values, null, null);
+                      } else {
+                          File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                          if (!dir.exists() && !dir.mkdirs()) {
+                              throw new IllegalStateException("Downloads dir failed");
+                          }
+                          File outFile = new File(dir, filename);
+                          try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                              fos.write(bytes);
+                              fos.flush();
+                          }
                       }
                       runOnUiThread(() -> Toast.makeText(this, "Download ફોલ્ડરમાં સેવ થયું: " + filename, Toast.LENGTH_LONG).show());
                   } catch (Exception e) {
@@ -212,8 +273,56 @@ jobs:
                   @JavascriptInterface
                   public void saveText(String filename, String content) {
                       try {
-                          writeBytesToDownloads(filename, content.getBytes("UTF-8"));
+                          String cleanName = (filename == null || filename.trim().isEmpty()) ? "backup.json" : filename.trim();
+                          writeBytesToDownloads(cleanName, content.getBytes("UTF-8"),
+                                  cleanName.endsWith(".csv") ? "text/csv" : "application/json");
                       } catch (Exception ignored) {}
+                  }
+
+                  @JavascriptInterface
+                  public void shareText(String filename, String content) {
+                      runOnUiThread(() -> {
+                          try {
+                              String cleanName = (filename == null || filename.trim().isEmpty()) ? "backup.json" : filename.trim();
+                              File shareDir = new File(getCacheDir(), "backups");
+                              if (!shareDir.exists() && !shareDir.mkdirs()) {
+                                  throw new IllegalStateException("Cache dir failed");
+                              }
+                              File outFile = new File(shareDir, cleanName);
+                              try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                                  fos.write(content.getBytes("UTF-8"));
+                                  fos.flush();
+                              }
+                              Uri contentUri = FileProvider.getUriForFile(
+                                      MainActivity.this,
+                                      getPackageName() + ".fileprovider",
+                                      outFile
+                              );
+                              Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                              shareIntent.setType("application/json");
+                              shareIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
+                              shareIntent.putExtra(Intent.EXTRA_SUBJECT, cleanName);
+                              shareIntent.addFlags(Intent.GRANT_READ_URI_PERMISSION);
+                              startActivity(Intent.createChooser(shareIntent, "JSON બેકઅપ શેર કરો"));
+                          } catch (Exception e) {
+                              Toast.makeText(MainActivity.this, "શેર થઈ શક્યું નથી", Toast.LENGTH_SHORT).show();
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void printDocument(final String jobName) {
+                      runOnUiThread(() -> {
+                          try {
+                              WebView wv = getBridge().getWebView();
+                              PrintManager printManager = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                              String safeJob = (jobName == null || jobName.trim().isEmpty()) ? "Chollo_Register" : jobName.trim();
+                              PrintDocumentAdapter adapter = wv.createPrintDocumentAdapter(safeJob);
+                              printManager.print(safeJob, adapter, new PrintAttributes.Builder().build());
+                          } catch (Exception e) {
+                              Toast.makeText(MainActivity.this, "પ્રિન્ટ શરૂ થઈ શકી નથી", Toast.LENGTH_SHORT).show();
+                          }
+                      });
                   }
               }
           }
