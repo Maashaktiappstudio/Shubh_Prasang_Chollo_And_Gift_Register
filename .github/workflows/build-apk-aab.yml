@@ -92,8 +92,9 @@ jobs:
 
       - name: Fix Android Status Bar & Navigation Bar overlap
         run: |
-          cat << 'EOF' > android/app/src/main/res/values/styles.xml
-          <?xml version="1.0" encoding="utf-8"?>
+          python3 - << 'PYEOF'
+          styles_path = "android/app/src/main/res/values/styles.xml"
+          content = """<?xml version="1.0" encoding="utf-8"?>
           <resources>
               <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
                   <item name="colorPrimary">@color/colorPrimary</item>
@@ -113,20 +114,27 @@ jobs:
                   <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
               </style>
           </resources>
-          EOF
+          """
+          with open(styles_path, "w", encoding="utf-8") as f:
+              f.write(content.strip() + "\n")
+          PYEOF
 
-      - name: Configure FileProvider paths and Manifest
+      - name: Configure FileProvider paths, Manifest and MainActivity
         run: |
-          mkdir -p android/app/src/main/res/xml
-          cat << 'EOF' > android/app/src/main/res/xml/file_paths.xml
-          <?xml version="1.0" encoding="utf-8"?>
+          python3 - << 'PYEOF'
+          import os
+
+          xml_dir = "android/app/src/main/res/xml"
+          os.makedirs(xml_dir, exist_ok=True)
+          file_paths_xml = """<?xml version="1.0" encoding="utf-8"?>
           <paths xmlns:android="http://schemas.android.com/apk/res/android">
               <cache-path name="shared_backups" path="backups/" />
               <external-files-path name="external_files" path="." />
           </paths>
-          EOF
+          """
+          with open(os.path.join(xml_dir, "file_paths.xml"), "w", encoding="utf-8") as f:
+              f.write(file_paths_xml.strip() + "\n")
 
-          python3 - << 'PYEOF'
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           with open(manifest_path, "r", encoding="utf-8") as f:
               xml = f.read()
@@ -140,19 +148,14 @@ jobs:
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>"""
-
           if "androidx.core.content.FileProvider" not in xml:
               xml = xml.replace("</application>", provider_block + "\n    </application>", 1)
+              with open(manifest_path, "w", encoding="utf-8") as f:
+                  f.write(xml)
 
-          with open(manifest_path, "w", encoding="utf-8") as f:
-              f.write(xml)
-          print("AndroidManifest updated with FileProvider.")
-          PYEOF
-
-      - name: Patch MainActivity for Scoped Storage Downloads, Share & Print
-        run: |
-          cat << 'EOF' > android/app/src/main/java/com/maashakti/chollo/MainActivity.java
-          package com.maashakti.chollo;
+          java_dir = "android/app/src/main/java/com/maashakti/chollo"
+          os.makedirs(java_dir, exist_ok=True)
+          main_java = """package com.maashakti.chollo;
 
           import android.content.ContentResolver;
           import android.content.ContentValues;
@@ -192,17 +195,13 @@ jobs:
                           String filename = "backup.json";
                           if (contentDisposition != null && contentDisposition.contains("filename=")) {
                               String part = contentDisposition.split("filename=")[1];
-                              filename = part.replace("\"", "").replace(";", "").trim();
+                              filename = part.replace("\\"", "").replace(";", "").trim();
                           }
                           if (url.startsWith("data:")) {
                               saveDataUrlToDownloads(url, filename, mimetype);
                           } else if (url.startsWith("blob:")) {
                               String safeName = filename.replace("'", "");
-                              String js = "(function(){" +
-                                  "fetch('" + url + "').then(r=>r.text()).then(t=>{" +
-                                  "AndroidDownloadBridge.saveText('" + safeName + "', t);" +
-                                  "});" +
-                                  "})();";
+                              String js = "(function(){fetch('" + url + "').then(r=>r.text()).then(t=>{AndroidDownloadBridge.saveText('" + safeName + "', t);});})();";
                               webView.evaluateJavascript(js, null);
                           }
                       }
@@ -215,12 +214,9 @@ jobs:
                       if (comma == -1) return;
                       String meta = dataUrl.substring(0, comma);
                       String data = dataUrl.substring(comma + 1);
-                      byte[] bytes;
-                      if (meta.contains(";base64")) {
-                          bytes = Base64.decode(data, Base64.DEFAULT);
-                      } else {
-                          bytes = URLDecoder.decode(data, "UTF-8").getBytes("UTF-8");
-                      }
+                      byte[] bytes = meta.contains(";base64")
+                              ? Base64.decode(data, Base64.DEFAULT)
+                              : URLDecoder.decode(data, "UTF-8").getBytes("UTF-8");
                       writeBytesToDownloads(filename, bytes, mimeType);
                   } catch (Exception e) {
                       runOnUiThread(() -> Toast.makeText(this, "ડાઉનલોડમાં ભૂલ આવી", Toast.LENGTH_SHORT).show());
@@ -254,9 +250,7 @@ jobs:
                           resolver.update(uri, values, null, null);
                       } else {
                           File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                          if (!dir.exists() && !dir.mkdirs()) {
-                              throw new IllegalStateException("Downloads dir failed");
-                          }
+                          if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("Downloads dir failed");
                           File outFile = new File(dir, filename);
                           try (FileOutputStream fos = new FileOutputStream(outFile)) {
                               fos.write(bytes);
@@ -285,9 +279,7 @@ jobs:
                           try {
                               String cleanName = (filename == null || filename.trim().isEmpty()) ? "backup.json" : filename.trim();
                               File shareDir = new File(getCacheDir(), "backups");
-                              if (!shareDir.exists() && !shareDir.mkdirs()) {
-                                  throw new IllegalStateException("Cache dir failed");
-                              }
+                              if (!shareDir.exists() && !shareDir.mkdirs()) throw new IllegalStateException("Cache dir failed");
                               File outFile = new File(shareDir, cleanName);
                               try (FileOutputStream fos = new FileOutputStream(outFile)) {
                                   fos.write(content.getBytes("UTF-8"));
@@ -326,7 +318,10 @@ jobs:
                   }
               }
           }
-          EOF
+          """
+          with open(os.path.join(java_dir, "MainActivity.java"), "w", encoding="utf-8") as f:
+              f.write(main_java.strip() + "\n")
+          PYEOF
 
       - name: Decode keystore from GitHub Secrets
         run: |
