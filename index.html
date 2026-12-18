@@ -2088,6 +2088,75 @@ input::placeholder, textarea::placeholder {
                 } catch (err) {}
             }
 
+            function exitCapacitorOrBrowserApp() {
+                allowDirectAppExit = true;
+                try {
+                    const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+                    if (capApp && typeof capApp.exitApp === 'function') {
+                        capApp.exitApp();
+                        return;
+                    }
+                } catch (err) {}
+                try {
+                    history.back();
+                } catch (err) {}
+            }
+
+            function handleMobileBackAction(fromPopstate) {
+                if (allowDirectAppExit) return;
+
+                // 1. If In-built Keyboard is open -> close keyboard first
+                const kbDock = document.getElementById('inbuiltKeyboardDock');
+                if (kbDock && !kbDock.classList.contains('hidden')) {
+                    hideInbuiltKeyboard();
+                    if (fromPopstate) pushBackStepState('kb_closed');
+                    return;
+                }
+
+                // 2. If Full-screen Entry Modal ('ચોલ્લો લખો') is open -> return to main register
+                const entryModal = document.getElementById('entryScreenModal');
+                if (entryModal && !entryModal.classList.contains('hidden')) {
+                    closeEntryModal();
+                    if (fromPopstate) pushBackStepState('entry_closed');
+                    return;
+                }
+
+                // 3. If New Occasion Modal is open -> close it
+                const newOccModal = document.getElementById('newOccasionModal');
+                if (newOccModal && !newOccModal.classList.contains('hidden')) {
+                    closeNewOccasionModal();
+                    if (fromPopstate) pushBackStepState('new_occ_closed');
+                    return;
+                }
+
+                // 4. If Print Selection Modal is open -> close it
+                const printModal = document.getElementById('printSelectionModal');
+                if (printModal && !printModal.classList.contains('hidden')) {
+                    closePrintSelectionModal();
+                    if (fromPopstate) pushBackStepState('print_closed');
+                    return;
+                }
+
+                // 5. If on Hisab / Settings / Backup tab -> slide back to Register ('નોંધણી') tab
+                if (currentActiveTab !== 'register') {
+                    switchTab('register', true, false);
+                    lastBackPressTimestamp = 0;
+                    if (fromPopstate) pushBackStepState('tab_register');
+                    return;
+                }
+
+                // 6. Already on first tab ('નોંધણી') -> require double Back press within 2.5s to exit
+                const now = Date.now();
+                if ((now - lastBackPressTimestamp) < 2500) {
+                    exitCapacitorOrBrowserApp();
+                    return;
+                }
+
+                lastBackPressTimestamp = now;
+                if (fromPopstate) pushBackStepState('exit_warn');
+                showToast('એપ બંધ કરવા માટે ફરીથી Back બટન દબાવો');
+            }
+
             function initMobileBackButtonGuard() {
                 armBackHistoryGuard();
 
@@ -2097,59 +2166,17 @@ input::placeholder, textarea::placeholder {
                 document.addEventListener('pointerdown', armOnceOnInteraction, { once: true, passive: true });
 
                 window.addEventListener('popstate', function () {
-                    if (allowDirectAppExit) return;
-
-                    // 1. If In-built Keyboard is open -> close keyboard first
-                    const kbDock = document.getElementById('inbuiltKeyboardDock');
-                    if (kbDock && !kbDock.classList.contains('hidden')) {
-                        hideInbuiltKeyboard();
-                        pushBackStepState('kb_closed');
-                        return;
-                    }
-
-                    // 2. If Full-screen Entry Modal ('ચોલ્લો લખો') is open -> return to main register
-                    const entryModal = document.getElementById('entryScreenModal');
-                    if (entryModal && !entryModal.classList.contains('hidden')) {
-                        closeEntryModal();
-                        pushBackStepState('entry_closed');
-                        return;
-                    }
-
-                    // 3. If New Occasion Modal is open -> close it
-                    const newOccModal = document.getElementById('newOccasionModal');
-                    if (newOccModal && !newOccModal.classList.contains('hidden')) {
-                        closeNewOccasionModal();
-                        pushBackStepState('new_occ_closed');
-                        return;
-                    }
-
-                    // 4. If Print Selection Modal is open -> close it
-                    const printModal = document.getElementById('printSelectionModal');
-                    if (printModal && !printModal.classList.contains('hidden')) {
-                        closePrintSelectionModal();
-                        pushBackStepState('print_closed');
-                        return;
-                    }
-
-                    // 5. If on Hisab / Settings / Backup tab -> slide back to Register ('નોંધણી') tab
-                    if (currentActiveTab !== 'register') {
-                        switchTab('register', true, false);
-                        pushBackStepState('tab_register');
-                        return;
-                    }
-
-                    // 6. Already on main Register screen -> require double Back press within 2.2s to exit
-                    const now = Date.now();
-                    if ((now - lastBackPressTimestamp) < 2200) {
-                        allowDirectAppExit = true;
-                        history.back();
-                        return;
-                    }
-
-                    lastBackPressTimestamp = now;
-                    pushBackStepState('exit_warn');
-                    showToast('એપ બંધ કરવા માટે ફરીથી Back બટન દબાવો');
+                    handleMobileBackAction(true);
                 });
+
+                try {
+                    const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+                    if (capApp && typeof capApp.addListener === 'function') {
+                        capApp.addListener('backButton', function () {
+                            handleMobileBackAction(false);
+                        });
+                    }
+                } catch (err) {}
             }
 
             // ===================================================================
