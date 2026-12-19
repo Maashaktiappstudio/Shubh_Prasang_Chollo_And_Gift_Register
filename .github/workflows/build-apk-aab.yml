@@ -92,9 +92,9 @@ jobs:
 
       - name: Fix Android Status Bar & Navigation Bar overlap
         run: |
-          python3 - << 'PYEOF'
-          styles_path = "android/app/src/main/res/values/styles.xml"
-          content = """<?xml version="1.0" encoding="utf-8"?>
+          mkdir -p android/app/src/main/res/values
+          cat << 'EOF' > android/app/src/main/res/values/styles.xml
+          <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
                   <item name="colorPrimary">@color/colorPrimary</item>
@@ -114,48 +114,44 @@ jobs:
                   <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
               </style>
           </resources>
-          """
-          with open(styles_path, "w", encoding="utf-8") as f:
-              f.write(content.strip() + "\n")
-          PYEOF
+          EOF
 
-      - name: Configure FileProvider paths, Manifest and MainActivity
+      - name: Configure FileProvider paths and Manifest
         run: |
-          python3 - << 'PYEOF'
-          import os
-
-          xml_dir = "android/app/src/main/res/xml"
-          os.makedirs(xml_dir, exist_ok=True)
-          file_paths_xml = """<?xml version="1.0" encoding="utf-8"?>
+          mkdir -p android/app/src/main/res/xml
+          cat << 'EOF' > android/app/src/main/res/xml/file_paths.xml
+          <?xml version="1.0" encoding="utf-8"?>
           <paths xmlns:android="http://schemas.android.com/apk/res/android">
               <cache-path name="shared_backups" path="backups/" />
               <external-files-path name="external_files" path="." />
           </paths>
-          """
-          with open(os.path.join(xml_dir, "file_paths.xml"), "w", encoding="utf-8") as f:
-              f.write(file_paths_xml.strip() + "\n")
+          EOF
+          node -e '
+          const fs = require("fs");
+          const p = "android/app/src/main/AndroidManifest.xml";
+          let xml = fs.readFileSync(p, "utf8");
+          if (!xml.includes("androidx.core.content.FileProvider")) {
+            const block = [
+              "        <provider",
+              "            android:name=\"androidx.core.content.FileProvider\"",
+              "            android:authorities=\"${applicationId}.fileprovider\"",
+              "            android:exported=\"false\"",
+              "            android:grantUriPermissions=\"true\">",
+              "            <meta-data",
+              "                android:name=\"android.support.FILE_PROVIDER_PATHS\"",
+              "                android:resource=\"@xml/file_paths\" />",
+              "        </provider>"
+            ].join("\n");
+            xml = xml.replace("</application>", block + "\n    </application>");
+            fs.writeFileSync(p, xml, "utf8");
+          }
+          '
 
-          manifest_path = "android/app/src/main/AndroidManifest.xml"
-          with open(manifest_path, "r", encoding="utf-8") as f:
-              xml = f.read()
-
-          provider_block = """        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>"""
-          if "androidx.core.content.FileProvider" not in xml:
-              xml = xml.replace("</application>", provider_block + "\n    </application>", 1)
-              with open(manifest_path, "w", encoding="utf-8") as f:
-                  f.write(xml)
-
-          java_dir = "android/app/src/main/java/com/maashakti/chollo"
-          os.makedirs(java_dir, exist_ok=True)
-          main_java = """package com.maashakti.chollo;
+      - name: Patch MainActivity for Scoped Storage Downloads, Share & Print
+        run: |
+          mkdir -p android/app/src/main/java/com/maashakti/chollo
+          cat << 'EOF' > android/app/src/main/java/com/maashakti/chollo/MainActivity.java
+          package com.maashakti.chollo;
 
           import android.content.ContentResolver;
           import android.content.ContentValues;
@@ -195,7 +191,7 @@ jobs:
                           String filename = "backup.json";
                           if (contentDisposition != null && contentDisposition.contains("filename=")) {
                               String part = contentDisposition.split("filename=")[1];
-                              filename = part.replace("\\"", "").replace(";", "").trim();
+                              filename = part.replace("\"", "").replace(";", "").trim();
                           }
                           if (url.startsWith("data:")) {
                               saveDataUrlToDownloads(url, filename, mimetype);
@@ -318,10 +314,7 @@ jobs:
                   }
               }
           }
-          """
-          with open(os.path.join(java_dir, "MainActivity.java"), "w", encoding="utf-8") as f:
-              f.write(main_java.strip() + "\n")
-          PYEOF
+          EOF
 
       - name: Decode keystore from GitHub Secrets
         run: |
@@ -387,4 +380,3 @@ jobs:
             dist/*.apk
             dist/*.aab
           fail_on_unmatched_files: true
-
