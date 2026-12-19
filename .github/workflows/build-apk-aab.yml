@@ -92,9 +92,9 @@ jobs:
 
       - name: Fix Android Status Bar & Navigation Bar overlap
         run: |
-          mkdir -p android/app/src/main/res/values
-          cat << 'EOF' > android/app/src/main/res/values/styles.xml
-          <?xml version="1.0" encoding="utf-8"?>
+          python3 - << 'PYEOF'
+          styles_path = "android/app/src/main/res/values/styles.xml"
+          content = """<?xml version="1.0" encoding="utf-8"?>
           <resources>
               <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
                   <item name="colorPrimary">@color/colorPrimary</item>
@@ -114,44 +114,257 @@ jobs:
                   <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
               </style>
           </resources>
-          EOF
+          """
+          with open(styles_path, "w", encoding="utf-8") as f:
+              f.write(content.strip() + "\n")
+          PYEOF
 
-      - name: Configure FileProvider paths and Manifest
+      - name: Configure FileProvider paths, Manifest and MainActivity
         run: |
-          mkdir -p android/app/src/main/res/xml
-          cat << 'EOF' > android/app/src/main/res/xml/file_paths.xml
-          <?xml version="1.0" encoding="utf-8"?>
+          python3 - << 'PYEOF'
+          import os
+
+          xml_dir = "android/app/src/main/res/xml"
+          os.makedirs(xml_dir, exist_ok=True)
+          file_paths_xml = """<?xml version="1.0" encoding="utf-8"?>
           <paths xmlns:android="http://schemas.android.com/apk/res/android">
               <cache-path name="shared_backups" path="backups/" />
               <external-files-path name="external_files" path="." />
           </paths>
-          EOF
-          node -e '
-          const fs = require("fs");
-          const p = "android/app/src/main/AndroidManifest.xml";
-          let xml = fs.readFileSync(p, "utf8");
-          if (!xml.includes("androidx.core.content.FileProvider")) {
-            const block = [
-              "        <provider",
-              "            android:name=\"androidx.core.content.FileProvider\"",
-              "            android:authorities=\"${applicationId}.fileprovider\"",
-              "            android:exported=\"false\"",
-              "            android:grantUriPermissions=\"true\">",
-              "            <meta-data",
-              "                android:name=\"android.support.FILE_PROVIDER_PATHS\"",
-              "                android:resource=\"@xml/file_paths\" />",
-              "        </provider>"
-            ].join("\n");
-            xml = xml.replace("</application>", block + "\n    </application>");
-            fs.writeFileSync(p, xml, "utf8");
-          }
-          '
+          """
+          with open(os.path.join(xml_dir, "file_paths.xml"), "w", encoding="utf-8") as f:
+              f.write(file_paths_xml.strip() + "\n")
 
-      - name: Patch MainActivity for Scoped Storage Downloads, Share & Print
-        run: |
-          mkdir -p android/app/src/main/java/com/maashakti/chollo
-          cat << 'EOF' > android/app/src/main/java/com/maashakti/chollo/MainActivity.java
-          package com.maashakti.chollo;
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              xml = f.read()
+
+          provider_block = (
+              '        <provider\n'
+              '            android:name="androidx.core.content.FileProvider"\n'
+              '            android:authorities="${applicationId}.fileprovider"\n'
+              '            android:exported="false"\n'
+              '            android:grantUriPermissions="true">\n'
+              '            <meta-data\n'
+              '                android:name="android.support.FILE_PROVIDER_PATHS"\n'
+              '                android:resource="@xml/file_paths" />\n'
+              '        </provider>'
+          )
+          if "androidx.core.content.FileProvider" not in xml:
+              xml = xml.replace("</application>", provider_block + "\n    </application>", 1)
+              with open(manifest_path, "w", encoding="utf-8") as f:
+                  f.write(xml)
+
+          java_dir = "android/app/src/main/java/com/maashakti/chollo"
+          os.makedirs(java_dir, exist_ok=True)
+
+          plugin_java = """package com.maashakti.chollo;
+
+          import android.app.Activity;
+          import android.content.ContentResolver;
+          import android.content.ContentValues;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Environment;
+          import android.print.PrintAttributes;
+          import android.print.PrintDocumentAdapter;
+          import android.print.PrintManager;
+          import android.provider.MediaStore;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import androidx.core.content.FileProvider;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.OutputStream;
+          import java.nio.charset.StandardCharsets;
+
+          @CapacitorPlugin(name = "MswNative")
+          public class MswNativePlugin extends Plugin {
+              private WebView printWebViewRef;
+
+              @PluginMethod
+              public void printPage(PluginCall call) {
+                  String jobName = call.getString("jobName", "Chollo_Register");
+                  final String title = (jobName != null && !jobName.trim().isEmpty()) ? jobName.trim() : "Chollo_Register";
+                  Activity activity = getActivity();
+                  if (activity == null) {
+                      call.reject("Activity not available");
+                      return;
+                  }
+                  activity.runOnUiThread(() -> {
+                      try {
+                          WebView webView = getBridge().getWebView();
+                          PrintManager pm = (PrintManager) activity.getSystemService(Context.PRINT_SERVICE);
+                          if (pm == null || webView == null) {
+                              call.reject("Print service unavailable");
+                              return;
+                          }
+                          PrintDocumentAdapter adapter = webView.createPrintDocumentAdapter(title);
+                          pm.print(title, adapter, new PrintAttributes.Builder().build());
+                          call.resolve();
+                      } catch (Exception e) {
+                          call.reject("Print failed: " + e.getMessage());
+                      }
+                  });
+              }
+
+              @PluginMethod
+              public void printHtml(PluginCall call) {
+                  String htmlContent = call.getString("htmlContent");
+                  String jobName = call.getString("jobName", "Chollo_Register");
+                  if (htmlContent == null || htmlContent.isEmpty()) {
+                      call.reject("Missing htmlContent");
+                      return;
+                  }
+                  final String title = (jobName != null && !jobName.trim().isEmpty()) ? jobName.trim() : "Chollo_Register";
+                  Activity activity = getActivity();
+                  if (activity == null) {
+                      call.reject("Activity not available");
+                      return;
+                  }
+                  activity.runOnUiThread(() -> {
+                      try {
+                          WebView pwv = new WebView(activity);
+                          pwv.getSettings().setJavaScriptEnabled(false);
+                          printWebViewRef = pwv;
+                          pwv.setWebViewClient(new WebViewClient() {
+                              @Override
+                              public void onPageFinished(WebView view, String url) {
+                                  try {
+                                      PrintManager pm = (PrintManager) activity.getSystemService(Context.PRINT_SERVICE);
+                                      if (pm != null) {
+                                          pm.print(title, view.createPrintDocumentAdapter(title), new PrintAttributes.Builder().build());
+                                      }
+                                  } catch (Exception ignored) {
+                                  }
+                              }
+                          });
+                          pwv.loadDataWithBaseURL("https://localhost/", htmlContent, "text/html", "UTF-8", null);
+                          call.resolve();
+                      } catch (Exception e) {
+                          call.reject("Print failed: " + e.getMessage());
+                      }
+                  });
+              }
+
+              @PluginMethod
+              public void saveFile(PluginCall call) {
+                  String fileName = call.getString("fileName", "backup.json");
+                  String mimeType = call.getString("mimeType", "application/json");
+                  String content = call.getString("content", "");
+                  if (fileName == null || fileName.trim().isEmpty()) {
+                      call.reject("Missing fileName");
+                      return;
+                  }
+                  final String cleanName = fileName.replaceAll("[\\\\/:*?\"<>|]+", "_").trim();
+                  final String resolvedMime = (mimeType == null || mimeType.trim().isEmpty())
+                          ? (cleanName.endsWith(".csv") ? "text/csv" : "application/json")
+                          : mimeType.trim();
+                  try {
+                      byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          ContentResolver resolver = getContext().getContentResolver();
+                          ContentValues values = new ContentValues();
+                          values.put(MediaStore.Downloads.DISPLAY_NAME, cleanName);
+                          values.put(MediaStore.Downloads.MIME_TYPE, resolvedMime);
+                          values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Chollo Register");
+                          values.put(MediaStore.Downloads.IS_PENDING, 1);
+
+                          Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                          if (uri == null) {
+                              call.reject("Could not create file in Downloads");
+                              return;
+                          }
+                          try (OutputStream os = resolver.openOutputStream(uri)) {
+                              if (os == null) {
+                                  call.reject("Could not open output stream");
+                                  return;
+                              }
+                              os.write(bytes);
+                              os.flush();
+                          }
+                          values.clear();
+                          values.put(MediaStore.Downloads.IS_PENDING, 0);
+                          resolver.update(uri, values, null, null);
+
+                          JSObject ret = new JSObject();
+                          ret.put("status", "OK");
+                          ret.put("location", "Downloads/Chollo Register/" + cleanName);
+                          call.resolve(ret);
+                      } else {
+                          File baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                          File dir = new File(baseDir, "Chollo Register");
+                          if (!dir.exists() && !dir.mkdirs()) {
+                              call.reject("Downloads directory unavailable");
+                              return;
+                          }
+                          File out = new File(dir, cleanName);
+                          try (FileOutputStream fos = new FileOutputStream(out)) {
+                              fos.write(bytes);
+                              fos.flush();
+                          }
+                          JSObject ret = new JSObject();
+                          ret.put("status", "OK");
+                          ret.put("location", "Downloads/Chollo Register/" + cleanName);
+                          call.resolve(ret);
+                      }
+                  } catch (Exception e) {
+                      call.reject("Save failed: " + e.getMessage());
+                  }
+              }
+
+              @PluginMethod
+              public void shareText(PluginCall call) {
+                  String fileName = call.getString("fileName", "backup.json");
+                  String content = call.getString("content", "");
+                  final String cleanName = (fileName == null || fileName.trim().isEmpty()) ? "backup.json" : fileName.replaceAll("[\\\\/:*?\"<>|]+", "_").trim();
+                  Activity activity = getActivity();
+                  if (activity == null) {
+                      call.reject("Activity not available");
+                      return;
+                  }
+                  activity.runOnUiThread(() -> {
+                      try {
+                          File shareDir = new File(activity.getCacheDir(), "backups");
+                          if (!shareDir.exists() && !shareDir.mkdirs()) {
+                              call.reject("Cache dir failed");
+                              return;
+                          }
+                          File outFile = new File(shareDir, cleanName);
+                          try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                              fos.write(content.getBytes(StandardCharsets.UTF_8));
+                              fos.flush();
+                          }
+                          Uri contentUri = FileProvider.getUriForFile(
+                                  activity,
+                                  activity.getPackageName() + ".fileprovider",
+                                  outFile
+                          );
+                          Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                          shareIntent.setType("application/json");
+                          shareIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
+                          shareIntent.putExtra(Intent.EXTRA_SUBJECT, cleanName);
+                          shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                          activity.startActivity(Intent.createChooser(shareIntent, "JSON બેકઅપ શેર કરો"));
+                          call.resolve();
+                      } catch (Exception e) {
+                          call.reject("Share failed: " + e.getMessage());
+                      }
+                  });
+              }
+          }
+          """
+          with open(os.path.join(java_dir, "MswNativePlugin.java"), "w", encoding="utf-8") as f:
+              f.write(plugin_java.strip() + "\n")
+
+          main_java = """package com.maashakti.chollo;
 
           import android.content.ContentResolver;
           import android.content.ContentValues;
@@ -180,6 +393,7 @@ jobs:
           public class MainActivity extends BridgeActivity {
               @Override
               public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(MswNativePlugin.class);
                   super.onCreate(savedInstanceState);
 
                   WebView webView = getBridge().getWebView();
@@ -191,7 +405,7 @@ jobs:
                           String filename = "backup.json";
                           if (contentDisposition != null && contentDisposition.contains("filename=")) {
                               String part = contentDisposition.split("filename=")[1];
-                              filename = part.replace("\"", "").replace(";", "").trim();
+                              filename = part.replace("\\\"", "").replace(";", "").trim();
                           }
                           if (url.startsWith("data:")) {
                               saveDataUrlToDownloads(url, filename, mimetype);
@@ -229,7 +443,7 @@ jobs:
                           ContentValues values = new ContentValues();
                           values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
                           values.put(MediaStore.Downloads.MIME_TYPE, resolvedMime);
-                          values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                          values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Chollo Register");
                           values.put(MediaStore.Downloads.IS_PENDING, 1);
 
                           Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
@@ -245,7 +459,8 @@ jobs:
                           values.put(MediaStore.Downloads.IS_PENDING, 0);
                           resolver.update(uri, values, null, null);
                       } else {
-                          File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                          File baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                          File dir = new File(baseDir, "Chollo Register");
                           if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("Downloads dir failed");
                           File outFile = new File(dir, filename);
                           try (FileOutputStream fos = new FileOutputStream(outFile)) {
@@ -253,7 +468,7 @@ jobs:
                               fos.flush();
                           }
                       }
-                      runOnUiThread(() -> Toast.makeText(this, "Download ફોલ્ડરમાં સેવ થયું: " + filename, Toast.LENGTH_LONG).show());
+                      runOnUiThread(() -> Toast.makeText(this, "Downloads/Chollo Register/" + filename + " સેવ થયું!", Toast.LENGTH_LONG).show());
                   } catch (Exception e) {
                       runOnUiThread(() -> Toast.makeText(this, "ફાઈલ સેવ થઈ શકી નથી", Toast.LENGTH_SHORT).show());
                   }
@@ -290,7 +505,7 @@ jobs:
                               shareIntent.setType("application/json");
                               shareIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
                               shareIntent.putExtra(Intent.EXTRA_SUBJECT, cleanName);
-                              shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                              shareIntent.addFlags(Intent.GRANT_READ_URI_PERMISSION);
                               startActivity(Intent.createChooser(shareIntent, "JSON બેકઅપ શેર કરો"));
                           } catch (Exception e) {
                               Toast.makeText(MainActivity.this, "શેર થઈ શક્યું નથી", Toast.LENGTH_SHORT).show();
@@ -314,11 +529,14 @@ jobs:
                   }
               }
           }
-          EOF
+          """
+          with open(os.path.join(java_dir, "MainActivity.java"), "w", encoding="utf-8") as f:
+              f.write(main_java.strip() + "\n")
+          PYEOF
 
       - name: Decode keystore from GitHub Secrets
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > android/app/chollo-release.jks
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '\n\r ' | base64 -d > android/app/chollo-release.jks
 
       - name: Update version and configure signing
         run: |
@@ -380,3 +598,4 @@ jobs:
             dist/*.apk
             dist/*.aab
           fail_on_unmatched_files: true
+
