@@ -290,7 +290,7 @@ jobs:
                               shareIntent.setType("application/json");
                               shareIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
                               shareIntent.putExtra(Intent.EXTRA_SUBJECT, cleanName);
-                              shareIntent.addFlags(Intent.GRANT_READ_URI_PERMISSION);
+                              shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                               startActivity(Intent.createChooser(shareIntent, "JSON બેકઅપ શેર કરો"));
                           } catch (Exception e) {
                               Toast.makeText(MainActivity.this, "શેર થઈ શક્યું નથી", Toast.LENGTH_SHORT).show();
