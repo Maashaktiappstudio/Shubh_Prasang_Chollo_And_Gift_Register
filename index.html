@@ -3635,13 +3635,16 @@ input::placeholder, textarea::placeholder {
                 };
                 window.addEventListener('afterprint', restoreAfterPrint);
 
-                setTimeout(function () {
-                    window.print();
+                setTimeout(async function () {
+                    const printedNatively = await nativePrintPage(customDocTitle);
+                    if (!printedNatively) {
+                        window.print();
+                    }
                     setTimeout(function () {
                         if (document.title !== originalDocTitle) {
                             restoreAfterPrint();
                         }
-                    }, 3000);
+                    }, 3500);
                 }, 180);
             }
 
@@ -4465,9 +4468,62 @@ input::placeholder, textarea::placeholder {
             }
 
             // ===================================================================
+            // NATIVE ANDROID PLUGIN HELPERS (PRINT/PDF, JSON/CSV DOWNLOAD & SHARE)
+            // ===================================================================
+            function getMswNativePlugin() {
+                return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.MswNative)
+                    ? window.Capacitor.Plugins.MswNative
+                    : null;
+            }
+
+            async function nativePrintPage(title) {
+                const plugin = getMswNativePlugin();
+                if (plugin && typeof plugin.printPage === 'function') {
+                    try {
+                        await plugin.printPage({ jobName: title });
+                        return true;
+                    } catch (err) {
+                        showToast('પ્રિન્ટ ખૂલવામાં ભૂલ: ' + (err && err.message ? err.message : err));
+                        return true;
+                    }
+                }
+                if (window.AndroidDownloadBridge && typeof window.AndroidDownloadBridge.printDocument === 'function') {
+                    try {
+                        window.AndroidDownloadBridge.printDocument(title);
+                        return true;
+                    } catch (err) {}
+                }
+                return false;
+            }
+
+            async function nativeSaveFile(filename, content, mimeType) {
+                const plugin = getMswNativePlugin();
+                if (plugin && typeof plugin.saveFile === 'function') {
+                    try {
+                        const res = await plugin.saveFile({ fileName: filename, mimeType: mimeType, content: content });
+                        const loc = (res && res.location) ? res.location : ('Downloads/Chollo Register/' + filename);
+                        showToast('✅ ફાઈલ સેવ થઈ: ' + loc);
+                        return true;
+                    } catch (err) {
+                        showToast('ફાઈલ સેવ કરવામાં ભૂલ: ' + (err && err.message ? err.message : err));
+                        return true;
+                    }
+                }
+                if (window.AndroidDownloadBridge && typeof window.AndroidDownloadBridge.saveText === 'function') {
+                    try {
+                        window.AndroidDownloadBridge.saveText(filename, content);
+                        return true;
+                    } catch (err) {}
+                }
+                return false;
+            }
+
+            // ===================================================================
             // CSV EXPORT & JSON BACKUP/RESTORE
             // ===================================================================
-            function downloadTextFile(filename, content, mimeType) {
+            async function downloadTextFile(filename, content, mimeType) {
+                const savedNatively = await nativeSaveFile(filename, content, mimeType);
+                if (savedNatively) return true;
                 const blob = new Blob([content], { type: mimeType });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
@@ -4477,6 +4533,7 @@ input::placeholder, textarea::placeholder {
                 a.click();
                 document.body.removeChild(a);
                 URL.revokeObjectURL(url);
+                return false;
             }
 
             function exportCurrentOccasionCSV() {
@@ -5073,6 +5130,13 @@ input::placeholder, textarea::placeholder {
                             const filename = `Shubh_Prasang_Chollo_Backup_${dateTag}.json`;
                             const jsonStr = JSON.stringify(appState, null, 2);
 
+                            const mswPlugin = getMswNativePlugin();
+                            if (mswPlugin && typeof mswPlugin.shareText === 'function') {
+                                mswPlugin.shareText({ fileName: filename, content: jsonStr })
+                                    .then(() => showToast('શેર મેનૂ ખોલ્યું...'))
+                                    .catch(() => showToast('શેર થઈ શક્યું નથી.'));
+                                break;
+                            }
                             if (window.AndroidDownloadBridge && typeof window.AndroidDownloadBridge.shareText === 'function') {
                                 try {
                                     window.AndroidDownloadBridge.shareText(filename, jsonStr);
