@@ -48,7 +48,7 @@ jobs:
         run: |
           npm init -y
           npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7 @capacitor/filesystem@7 @capacitor/share@7
-          npx cap init "Shubh Prasang Chollo" "com.maashakti.chollo" --web-dir=www
+          npx cap init "Shubh Prasang Chollo Ane Bhet Register" "com.maashakti.chollo" --web-dir=www
           npx cap add android
           npx cap sync android
 
@@ -523,7 +523,6 @@ jobs:
                               shareIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
                               shareIntent.putExtra(Intent.EXTRA_SUBJECT, cleanName);
                               shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-
                               startActivity(Intent.createChooser(shareIntent, "JSON બેકઅપ શેર કરો"));
                           } catch (Exception e) {
                               Toast.makeText(MainActivity.this, "શેર થઈ શક્યું નથી", Toast.LENGTH_SHORT).show();
@@ -599,15 +598,15 @@ jobs:
       - name: Rename output files
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/app-release.apk "dist/Shubh-Prasang-Chollo-v${VERSION_NAME}.apk"
-          cp android/app/build/outputs/bundle/release/app-release.aab "dist/Shubh-Prasang-Chollo-v${VERSION_NAME}.aab"
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/Shubh-Prasang-Chollo-Ane-Bhet-Register-v${VERSION_NAME}.apk"
+          cp android/app/build/outputs/bundle/release/app-release.aab "dist/Shubh-Prasang-Chollo-Ane-Bhet-Register-v${VERSION_NAME}.aab"
           ls -lh dist/
 
       - name: Create GitHub Release and upload APK & AAB
         uses: softprops/action-gh-release@v2
         with:
           tag_name: "v${{ env.VERSION_NAME }}"
-          name: "Shubh Prasang Chollo v${{ env.VERSION_NAME }}"
+          name: "Shubh Prasang Chollo Ane Bhet Register v${{ env.VERSION_NAME }}"
           body: |
             ઓટોમેટિક બિલ્ડ (GitHub Actions) દ્વારા તૈયાર થયેલ Signed Release APK અને AAB ફાઈલો:
             - **APK:** સીધા Android ફોનમાં ઇન્સ્ટોલ કરવા માટે
