@@ -38,22 +38,39 @@ jobs:
       - name: Prepare web assets
         run: |
           mkdir -p www
-          cp index.html www/
+          if [ -f index.html ]; then
+            cp index.html www/
+          else
+            FOUND_HTML=$(find . -maxdepth 3 -name 'index.html' -not -path './www/*' -not -path './node_modules/*' | head -n 1)
+            if [ -n "$FOUND_HTML" ]; then
+              echo "::warning::Found index.html at $FOUND_HTML — copying to www/index.html"
+              cp "$FOUND_HTML" www/index.html
+            else
+              echo "::error::index.html not found in repo root! Extract ZIP and upload files directly to the repository root."
+              exit 1
+            fi
+          fi
           [ -f manifest.json ] && cp manifest.json www/ || true
           [ -f sw.js ] && cp sw.js www/ || true
           [ -f icon-192.png ] && cp icon-192.png www/ || true
           [ -f icon-512.png ] && cp icon-512.png www/ || true
+          [ -f privacy-policy.html ] && cp privacy-policy.html www/ || true
+          [ -d "lang" ] && cp -r "lang" www/ || true
 
       - name: Initialize Capacitor Android project
         run: |
           npm init -y
           npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7 @capacitor/filesystem@7 @capacitor/share@7
-          npx cap init "Shubh Prasang Chollo Ane Bhet Register" "com.maashakti.chollo" --web-dir=www
+          npx cap init "Shub Prasang Chollo And Gift Register" "com.maashakti.shubprasangcholloandgiftregister" --web-dir=www
           npx cap add android
           npx cap sync android
 
       - name: Apply custom app icon from icon-512.png
         run: |
+          if [ ! -f icon-512.png ]; then
+            FOUND_ICON=$(find . -maxdepth 3 -name 'icon-512.png' -not -path './www/*' -not -path './node_modules/*' | head -n 1)
+            [ -n "$FOUND_ICON" ] && cp "$FOUND_ICON" icon-512.png || echo "::warning::icon-512.png missing — using default Capacitor icon."
+          fi
           if [ -f icon-512.png ]; then
             python3 -m pip install --quiet pillow
             python3 - << 'PYEOF'
@@ -150,15 +167,21 @@ jobs:
               '                android:resource="@xml/file_paths" />\n'
               '        </provider>'
           )
+          manifest_changed = False
+          if "enableOnBackInvokedCallback" not in xml:
+              xml = xml.replace("<application", "<application android:enableOnBackInvokedCallback=\"false\"", 1)
+              manifest_changed = True
           if "androidx.core.content.FileProvider" not in xml:
               xml = xml.replace("</application>", provider_block + "\n    </application>", 1)
+              manifest_changed = True
+          if manifest_changed:
               with open(manifest_path, "w", encoding="utf-8") as f:
                   f.write(xml)
 
-          java_dir = "android/app/src/main/java/com/maashakti/chollo"
+          java_dir = "android/app/src/main/java/com/maashakti/shubprasangcholloandgiftregister"
           os.makedirs(java_dir, exist_ok=True)
 
-          plugin_java = """package com.maashakti.chollo;
+          plugin_java = """package com.maashakti.shubprasangcholloandgiftregister;
 
           import android.app.Activity;
           import android.content.ContentResolver;
@@ -208,8 +231,8 @@ jobs:
 
               @PluginMethod
               public void printPage(PluginCall call) {
-                  String jobName = call.getString("jobName", "Chollo_Register");
-                  final String title = (jobName != null && !jobName.trim().isEmpty()) ? jobName.trim() : "Chollo_Register";
+                  String jobName = call.getString("jobName", "Shub_Prasang_Chollo_And_Gift_Register");
+                  final String title = (jobName != null && !jobName.trim().isEmpty()) ? jobName.trim() : "Shub_Prasang_Chollo_And_Gift_Register";
                   Activity activity = getActivity();
                   if (activity == null) {
                       call.reject("Activity not available");
@@ -235,12 +258,12 @@ jobs:
               @PluginMethod
               public void printHtml(PluginCall call) {
                   String htmlContent = call.getString("htmlContent");
-                  String jobName = call.getString("jobName", "Chollo_Register");
+                  String jobName = call.getString("jobName", "Shub_Prasang_Chollo_And_Gift_Register");
                   if (htmlContent == null || htmlContent.isEmpty()) {
                       call.reject("Missing htmlContent");
                       return;
                   }
-                  final String title = (jobName != null && !jobName.trim().isEmpty()) ? jobName.trim() : "Chollo_Register";
+                  final String title = (jobName != null && !jobName.trim().isEmpty()) ? jobName.trim() : "Shub_Prasang_Chollo_And_Gift_Register";
                   Activity activity = getActivity();
                   if (activity == null) {
                       call.reject("Activity not available");
@@ -291,7 +314,7 @@ jobs:
                           ContentValues values = new ContentValues();
                           values.put(MediaStore.Downloads.DISPLAY_NAME, cleanName);
                           values.put(MediaStore.Downloads.MIME_TYPE, resolvedMime);
-                          values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Chollo Register");
+                          values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Shub Prasang Chollo And Gift Register");
                           values.put(MediaStore.Downloads.IS_PENDING, 1);
 
                           Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
@@ -313,11 +336,11 @@ jobs:
 
                           JSObject ret = new JSObject();
                           ret.put("status", "OK");
-                          ret.put("location", "Downloads/Chollo Register/" + cleanName);
+                          ret.put("location", "Downloads/Shub Prasang Chollo And Gift Register/" + cleanName);
                           call.resolve(ret);
                       } else {
                           File baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                          File dir = new File(baseDir, "Chollo Register");
+                          File dir = new File(baseDir, "Shub Prasang Chollo And Gift Register");
                           if (!dir.exists() && !dir.mkdirs()) {
                               call.reject("Downloads directory unavailable");
                               return;
@@ -329,7 +352,7 @@ jobs:
                           }
                           JSObject ret = new JSObject();
                           ret.put("status", "OK");
-                          ret.put("location", "Downloads/Chollo Register/" + cleanName);
+                          ret.put("location", "Downloads/Shub Prasang Chollo And Gift Register/" + cleanName);
                           call.resolve(ret);
                       }
                   } catch (Exception e) {
@@ -381,7 +404,7 @@ jobs:
           with open(os.path.join(java_dir, "MswNativePlugin.java"), "w", encoding="utf-8") as f:
               f.write(plugin_java.strip() + "\n")
 
-          main_java = """package com.maashakti.chollo;
+          main_java = """package com.maashakti.shubprasangcholloandgiftregister;
 
           import android.content.ContentResolver;
           import android.content.ContentValues;
@@ -400,6 +423,7 @@ jobs:
           import android.webkit.JavascriptInterface;
           import android.webkit.WebView;
           import android.widget.Toast;
+          import androidx.activity.OnBackPressedCallback;
           import androidx.core.content.FileProvider;
           import com.getcapacitor.BridgeActivity;
           import java.io.File;
@@ -408,10 +432,33 @@ jobs:
           import java.net.URLDecoder;
 
           public class MainActivity extends BridgeActivity {
+              private long lastBackPressedMs = 0L;
+              private OnBackPressedCallback mswBackCallback;
+
+              private void attachMswBackOnTop() {
+                  if (mswBackCallback != null) {
+                      mswBackCallback.remove();
+                  }
+                  mswBackCallback = new OnBackPressedCallback(true) {
+                      @Override
+                      public void handleOnBackPressed() {
+                          handleMswBack();
+                      }
+                  };
+                  getOnBackPressedDispatcher().addCallback(this, mswBackCallback);
+              }
+
+              @Override
+              public void onResume() {
+                  super.onResume();
+                  getWindow().getDecorView().post(this::attachMswBackOnTop);
+              }
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   registerPlugin(MswNativePlugin.class);
                   super.onCreate(savedInstanceState);
+
+                  attachMswBackOnTop();
 
                   WebView webView = getBridge().getWebView();
                   webView.addJavascriptInterface(new DownloadBridge(), "AndroidDownloadBridge");
@@ -419,16 +466,28 @@ jobs:
                       @Override
                       public void onDownloadStart(String url, String userAgent, String contentDisposition,
                                                     String mimetype, long contentLength) {
-                          String filename = "backup.json";
+                          String fallbackName = "backup.json";
+                          if (mimetype != null) {
+                              String mt = mimetype.toLowerCase();
+                              if (mt.contains("zip")) fallbackName = "app-project.zip";
+                              else if (mt.contains("csv")) fallbackName = "export.csv";
+                              else if (mt.contains("pdf")) fallbackName = "document.pdf";
+                              else if (mt.contains("png")) fallbackName = "image.png";
+                              else if (mt.contains("html")) fallbackName = "page.html";
+                              else if (mt.contains("text/plain")) fallbackName = "notes.txt";
+                          }
+                          String filename = fallbackName;
                           if (contentDisposition != null && contentDisposition.contains("filename=")) {
                               String part = contentDisposition.split("filename=")[1];
-                              filename = part.replace("\\\"", "").replace(";", "").trim();
+                              String parsedName = part.replace("\\\"", "").replace(";", "").trim();
+                              if (!parsedName.isEmpty()) filename = parsedName;
                           }
                           if (url.startsWith("data:")) {
                               saveDataUrlToDownloads(url, filename, mimetype);
                           } else if (url.startsWith("blob:")) {
                               String safeName = filename.replace("'", "");
-                              String js = "(function(){fetch('" + url + "').then(r=>r.text()).then(t=>{AndroidDownloadBridge.saveText('" + safeName + "', t);});})();";
+                              String safeMime = (mimetype == null ? "application/octet-stream" : mimetype).replace("'", "");
+                              String js = "(function(){fetch('" + url + "').then(function(r){return r.blob();}).then(function(b){var fr=new FileReader();fr.onload=function(){var res=String(fr.result||'');var idx=res.indexOf(',');if(idx!==-1){if(AndroidDownloadBridge.saveBase64){AndroidDownloadBridge.saveBase64('" + safeName + "',res.slice(idx+1),b.type||'" + safeMime + "');}else{AndroidDownloadBridge.saveText('" + safeName + "',res.slice(idx+1));}}};fr.readAsDataURL(b);});})();";
                               webView.evaluateJavascript(js, null);
                           }
                       }
@@ -451,8 +510,17 @@ jobs:
               }
 
               private void writeBytesToDownloads(String filename, byte[] bytes, String mimeType) {
-                  String resolvedMime = (mimeType == null || mimeType.trim().isEmpty())
-                          ? (filename.endsWith(".csv") ? "text/csv" : "application/json")
+                  String lowerName = filename == null ? "" : filename.toLowerCase();
+                  String fallbackMime = lowerName.endsWith(".zip") ? "application/zip"
+                          : lowerName.endsWith(".csv") ? "text/csv"
+                          : lowerName.endsWith(".pdf") ? "application/pdf"
+                          : lowerName.endsWith(".png") ? "image/png"
+                          : (lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg")) ? "image/jpeg"
+                          : lowerName.endsWith(".html") ? "text/html"
+                          : lowerName.endsWith(".txt") ? "text/plain"
+                          : "application/json";
+                  String resolvedMime = (mimeType == null || mimeType.trim().isEmpty() || mimeType.equals("application/octet-stream"))
+                          ? fallbackMime
                           : mimeType;
                   try {
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -460,7 +528,7 @@ jobs:
                           ContentValues values = new ContentValues();
                           values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
                           values.put(MediaStore.Downloads.MIME_TYPE, resolvedMime);
-                          values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Chollo Register");
+                          values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Shub Prasang Chollo And Gift Register");
                           values.put(MediaStore.Downloads.IS_PENDING, 1);
 
                           Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
@@ -477,7 +545,7 @@ jobs:
                           resolver.update(uri, values, null, null);
                       } else {
                           File baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                          File dir = new File(baseDir, "Chollo Register");
+                          File dir = new File(baseDir, "Shub Prasang Chollo And Gift Register");
                           if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("Downloads dir failed");
                           File outFile = new File(dir, filename);
                           try (FileOutputStream fos = new FileOutputStream(outFile)) {
@@ -485,7 +553,7 @@ jobs:
                               fos.flush();
                           }
                       }
-                      runOnUiThread(() -> Toast.makeText(this, "Downloads/Chollo Register/" + filename + " સેવ થયું!", Toast.LENGTH_LONG).show());
+                      runOnUiThread(() -> Toast.makeText(this, "Downloads/Shub Prasang Chollo And Gift Register/" + filename + " સેવ થયું!", Toast.LENGTH_LONG).show());
                   } catch (Exception e) {
                       runOnUiThread(() -> Toast.makeText(this, "ફાઈલ સેવ થઈ શકી નથી", Toast.LENGTH_SHORT).show());
                   }
@@ -499,6 +567,21 @@ jobs:
                           writeBytesToDownloads(cleanName, content.getBytes("UTF-8"),
                                   cleanName.endsWith(".csv") ? "text/csv" : "application/json");
                       } catch (Exception ignored) {}
+                  }
+
+                  @JavascriptInterface
+                  public void saveBase64(String filename, String base64Data, String mimeType) {
+                      try {
+                          String cleanName = (filename == null || filename.trim().isEmpty()) ? "app-project.zip" : filename.trim();
+                          if (base64Data == null || base64Data.isEmpty()) return;
+                          String cleanB64 = base64Data;
+                          int comma = cleanB64.indexOf(',');
+                          if (comma != -1) cleanB64 = cleanB64.substring(comma + 1);
+                          byte[] bytes = Base64.decode(cleanB64, Base64.DEFAULT);
+                          writeBytesToDownloads(cleanName, bytes, mimeType);
+                      } catch (Exception e) {
+                          runOnUiThread(() -> Toast.makeText(MainActivity.this, "ફાઈલ સેવ કરવામાં ભૂલ આવી", Toast.LENGTH_SHORT).show());
+                      }
                   }
 
                   @JavascriptInterface
@@ -536,7 +619,7 @@ jobs:
                           try {
                               WebView wv = getBridge().getWebView();
                               PrintManager printManager = (PrintManager) getSystemService(Context.PRINT_SERVICE);
-                              String safeJob = (jobName == null || jobName.trim().isEmpty()) ? "Chollo_Register" : jobName.trim();
+                              String safeJob = (jobName == null || jobName.trim().isEmpty()) ? "Shub_Prasang_Chollo_And_Gift_Register" : jobName.trim();
                               PrintDocumentAdapter adapter = wv.createPrintDocumentAdapter(safeJob);
                               printManager.print(safeJob, adapter, new PrintAttributes.Builder().build());
                           } catch (Exception e) {
@@ -544,6 +627,46 @@ jobs:
                           }
                       });
                   }
+              }
+
+              private void handleMswBack() {
+                  try {
+                      WebView wv = getBridge() != null ? getBridge().getWebView() : null;
+                      if (wv != null) {
+                          wv.evaluateJavascript("(function(){try{if(typeof window.__mswHandleBack!=='function')return 'NONE';return window.__mswHandleBack()?'HANDLED':'EXIT';}catch(e){return 'NONE';}})()", value -> {
+                              if (value != null && value.contains("HANDLED")) {
+                                  return;
+                              }
+                              final boolean isExitReady = (value != null && value.contains("EXIT"));
+                              runOnUiThread(() -> {
+                                  if (!isExitReady && wv.canGoBack()) {
+                                      wv.goBack();
+                                      return;
+                                  }
+                                  long now = System.currentTimeMillis();
+                                  if (now - lastBackPressedMs < 2500L) {
+                                      finish();
+                                  } else {
+                                      lastBackPressedMs = now;
+                                      Toast.makeText(MainActivity.this, "બહાર નીકળવા માટે ફરી Back દબાવો", Toast.LENGTH_SHORT).show();
+                                  }
+                              });
+                          });
+                          return;
+                      }
+                  } catch (Exception ignored) {}
+                  long now = System.currentTimeMillis();
+                  if (now - lastBackPressedMs < 2500L) {
+                      finish();
+                  } else {
+                      lastBackPressedMs = now;
+                      Toast.makeText(this, "બહાર નીકળવા માટે ફરી Back દબાવો", Toast.LENGTH_SHORT).show();
+                  }
+              }
+
+              @Override
+              public void onBackPressed() {
+                  handleMswBack();
               }
           }
           """
@@ -553,12 +676,22 @@ jobs:
 
       - name: Decode keystore from GitHub Secrets
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '\n\r ' | base64 -d > android/app/chollo-release.jks
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '\n\r ' | base64 -d > android/app/shub-prasang-chollo-and-gift-register-release.jks
+
+      - name: Verify keystore secret
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          echo "KEY_ALIAS length: ${#KEY_ALIAS}"
+          echo "KEYSTORE_PASSWORD length: ${#KEYSTORE_PASSWORD}"
+          ls -lh android/app/shub-prasang-chollo-and-gift-register-release.jks
+          keytool -list -keystore android/app/shub-prasang-chollo-and-gift-register-release.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS"
 
       - name: Update version and configure signing
         run: |
           VERSION_CODE=${{ github.run_number }}
-          VERSION_NAME="1.0.${{ github.run_number }}"
+          VERSION_NAME="1.1.${{ github.run_number }}"
           sed -i "s/versionCode [0-9]*/versionCode $VERSION_CODE/" android/app/build.gradle
           sed -i "s/versionName \"[^\"]*\"/versionName \"$VERSION_NAME\"/" android/app/build.gradle
           echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_ENV
@@ -568,7 +701,7 @@ jobs:
           android {
               signingConfigs {
                   release {
-                      storeFile file("chollo-release.jks")
+                      storeFile file("shub-prasang-chollo-and-gift-register-release.jks")
                       storePassword System.getenv("KEYSTORE_PASSWORD")
                       keyAlias System.getenv("KEY_ALIAS")
                       keyPassword System.getenv("KEY_PASSWORD")
@@ -598,21 +731,24 @@ jobs:
       - name: Rename output files
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/app-release.apk "dist/Shubh-Prasang-Chollo-Ane-Bhet-Register-v${VERSION_NAME}.apk"
-          cp android/app/build/outputs/bundle/release/app-release.aab "dist/Shubh-Prasang-Chollo-Ane-Bhet-Register-v${VERSION_NAME}.aab"
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/Shub-Prasang-Chollo-And-Gift-Register-v${VERSION_NAME}.apk"
+          cp android/app/build/outputs/bundle/release/app-release.aab "dist/Shub-Prasang-Chollo-And-Gift-Register-v${VERSION_NAME}.aab"
+          (cd www && zip -r "../dist/Shub-Prasang-Chollo-And-Gift-Register-web-v${VERSION_NAME}.zip" .)
           ls -lh dist/
 
       - name: Create GitHub Release and upload APK & AAB
         uses: softprops/action-gh-release@v2
         with:
           tag_name: "v${{ env.VERSION_NAME }}"
-          name: "Shubh Prasang Chollo Ane Bhet Register v${{ env.VERSION_NAME }}"
+          name: "Shub Prasang Chollo And Gift Register v${{ env.VERSION_NAME }}"
           body: |
             ઓટોમેટિક બિલ્ડ (GitHub Actions) દ્વારા તૈયાર થયેલ Signed Release APK અને AAB ફાઈલો:
             - **APK:** સીધા Android ફોનમાં ઇન્સ્ટોલ કરવા માટે
             - **AAB:** Google Play Store પર અપલોડ કરવા માટે
+            - **ZIP:** વેબ એપ / બધી PWA ફાઈલોનું રેડી બંડલ
           files: |
             dist/*.apk
             dist/*.aab
+            dist/*.zip
           fail_on_unmatched_files: true
 
