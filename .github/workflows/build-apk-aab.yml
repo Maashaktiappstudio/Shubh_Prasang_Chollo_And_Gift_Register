@@ -412,9 +412,6 @@ jobs:
                   });
               }
 
-              private static final int REQ_VOICE_INPUT = 7001;
-              private PluginCall pendingVoiceCall;
-
               @PluginMethod
               public void startVoiceInput(PluginCall call) {
                   String lang = call.getString("lang", "gu-IN");
@@ -428,31 +425,23 @@ jobs:
                   intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
                   intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "ગુજરાતીમાં બોલો...");
                   try {
-                      pendingVoiceCall = call;
-                      startActivityForResult(call, intent, REQ_VOICE_INPUT);
+                      startActivityForResult(call, intent, "voiceResultCallback");
                   } catch (Exception e) {
-                      pendingVoiceCall = null;
                       call.reject("Voice input unavailable: " + e.getMessage());
                   }
               }
 
-              @Override
-              protected void handleOnActivityResult(int requestCode, int resultCode, Intent data) {
-                  super.handleOnActivityResult(requestCode, resultCode, data);
-                  if (requestCode != REQ_VOICE_INPUT) return;
-
-                  PluginCall call = pendingVoiceCall;
-                  pendingVoiceCall = null;
-
-                  if (resultCode == Activity.RESULT_OK && data != null) {
+              @com.getcapacitor.annotation.ActivityCallback
+              private void voiceResultCallback(PluginCall call, androidx.activity.result.ActivityResult result) {
+                  if (call == null) return;
+                  Intent data = result.getData();
+                  if (result.getResultCode() == Activity.RESULT_OK && data != null) {
                       java.util.ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
                       String transcript = (matches != null && !matches.isEmpty()) ? matches.get(0) : "";
-                      if (call != null) {
-                          JSObject ret = new JSObject();
-                          ret.put("transcript", transcript);
-                          call.resolve(ret);
-                      }
-                  } else if (call != null) {
+                      JSObject ret = new JSObject();
+                      ret.put("transcript", transcript);
+                      call.resolve(ret);
+                  } else {
                       call.reject("Voice cancelled or no speech");
                   }
               }
