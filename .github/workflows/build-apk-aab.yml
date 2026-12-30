@@ -61,7 +61,7 @@ jobs:
         run: |
           npm init -y
           npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7 @capacitor/filesystem@7 @capacitor/share@7
-          npx cap init "Shub Prasang Chollo And Gift Register" "com.maashakti.shubprasangcholloandgiftregister" --web-dir=www
+          npx cap init "Shubh Prasang Chollo And Gift Register" "com.maashakti.shubprasangcholloandgiftregister" --web-dir=www
           npx cap add android
           npx cap sync android
 
@@ -168,6 +168,17 @@ jobs:
               '        </provider>'
           )
           manifest_changed = False
+          if "android.permission.RECORD_AUDIO" not in xml:
+              xml = xml.replace(
+                  "<uses-permission android:name=\"android.permission.INTERNET\" />",
+                  "<uses-permission android:name=\"android.permission.INTERNET\" />\n    <uses-permission android:name=\"android.permission.RECORD_AUDIO\" />",
+                  1
+              ) if "<uses-permission android:name=\"android.permission.INTERNET\" />" in xml else xml.replace(
+                  "<application",
+                  "<uses-permission android:name=\"android.permission.RECORD_AUDIO\" />\n\n    <application",
+                  1
+              )
+              manifest_changed = True
           if "enableOnBackInvokedCallback" not in xml:
               xml = xml.replace("<application", "<application android:enableOnBackInvokedCallback=\"false\"", 1)
               manifest_changed = True
@@ -751,4 +762,3 @@ jobs:
             dist/*.aab
             dist/*.zip
           fail_on_unmatched_files: true
-
