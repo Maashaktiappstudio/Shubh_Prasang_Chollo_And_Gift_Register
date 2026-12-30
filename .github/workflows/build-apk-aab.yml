@@ -206,6 +206,7 @@ jobs:
           import android.print.PrintDocumentAdapter;
           import android.print.PrintManager;
           import android.provider.MediaStore;
+          import android.speech.RecognizerIntent;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
           import androidx.core.content.FileProvider;
@@ -409,6 +410,51 @@ jobs:
                           call.reject("Share failed: " + e.getMessage());
                       }
                   });
+              }
+
+              private static final int REQ_VOICE_INPUT = 7001;
+              private PluginCall pendingVoiceCall;
+
+              @PluginMethod
+              public void startVoiceInput(PluginCall call) {
+                  String lang = call.getString("lang", "gu-IN");
+                  Activity activity = getActivity();
+                  if (activity == null) {
+                      call.reject("Activity not available");
+                      return;
+                  }
+                  Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                  intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                  intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+                  intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "ગુજરાતીમાં બોલો...");
+                  try {
+                      pendingVoiceCall = call;
+                      startActivityForResult(call, intent, REQ_VOICE_INPUT);
+                  } catch (Exception e) {
+                      pendingVoiceCall = null;
+                      call.reject("Voice input unavailable: " + e.getMessage());
+                  }
+              }
+
+              @Override
+              protected void handleOnActivityResult(int requestCode, int resultCode, Intent data) {
+                  super.handleOnActivityResult(requestCode, resultCode, data);
+                  if (requestCode != REQ_VOICE_INPUT) return;
+
+                  PluginCall call = pendingVoiceCall;
+                  pendingVoiceCall = null;
+
+                  if (resultCode == Activity.RESULT_OK && data != null) {
+                      java.util.ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                      String transcript = (matches != null && !matches.isEmpty()) ? matches.get(0) : "";
+                      if (call != null) {
+                          JSObject ret = new JSObject();
+                          ret.put("transcript", transcript);
+                          call.resolve(ret);
+                      }
+                  } else if (call != null) {
+                      call.reject("Voice cancelled or no speech");
+                  }
               }
           }
           """
