@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://maashaktiappstudio.github.io/Shub_Prasang_Chollo_And_Gift_Register/sitemap.xml

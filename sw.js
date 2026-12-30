@@ -1,8 +1,8 @@
 // ============================================================================
-// Service Worker: શુભ પ્રસંગ ચોલ્લો & ભેટ રજીસ્ટર (100% Offline-First)
+// Service Worker: શુભ પ્રસંગ ચોલ્લો  અને ભેટ રજીસ્ટર (100% Offline-First)
 // એપ ઇન્સ્ટોલ કર્યા પછી ઇન્ટરનેટ વગર સંપૂર્ણ ચાલે તે માટે
 // ============================================================================
-const CACHE_VERSION = 'shubh-chollo-offline-v1.0.3';
+const CACHE_VERSION = 'shub-prasang-chollo-and-gift-register-offline-v2';
 const CORE_ASSETS = [
   './',
   './index.html',

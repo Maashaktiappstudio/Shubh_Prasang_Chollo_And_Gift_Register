@@ -4481,61 +4481,139 @@ input::placeholder, textarea::placeholder {
             // ===================================================================
             // GUJARATI VOICE TYPING
             // ===================================================================
+            function applyVoiceTranscript(targetInput, transcript) {
+                const clean = (transcript || '').trim();
+                if (!clean || !targetInput) return;
+                const existing = (targetInput.value || '').trim();
+                targetInput.value = existing ? (existing + ' ' + clean) : clean;
+                targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+                if (activeKbTargetEl === targetInput) {
+                    activeKbCursorPos = targetInput.value.length;
+                    updateKbLivePreview();
+                }
+                showToast('લખાઈ ગયું: ' + clean);
+            }
+
             function startVoiceInput(targetInputId, btnEl) {
-                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-                if (!SpeechRecognition) {
-                    showToast('તમારા બ્રાઉઝરમાં બોલીને લખવાની સુવિધા ઉપલબ્ધ નથી.');
+                const targetInput = document.getElementById(targetInputId);
+                if (!targetInput) return;
+
+                // 1. Native Android Bridge (if present in APK)
+                const mswPlugin = getMswNativePlugin();
+                if (mswPlugin && typeof mswPlugin.startVoiceInput === 'function') {
+                    if (btnEl) btnEl.classList.add('mic-active');
+                    showToast('માઈક ચાલુ છે... ગુજરાતીમાં બોલો 🎤');
+                    mswPlugin.startVoiceInput({ lang: 'gu-IN', fieldId: targetInputId })
+                        .then((res) => {
+                            if (res && res.transcript) {
+                                applyVoiceTranscript(targetInput, res.transcript);
+                            } else {
+                                showToast('અવાજ મળ્યો નથી, ફરી પ્રયત્ન કરો.');
+                            }
+                        })
+                        .catch(() => showToast('માઈક શરૂ થઈ શક્યું નથી.'))
+                        .finally(() => {
+                            if (btnEl) btnEl.classList.remove('mic-active');
+                        });
                     return;
                 }
 
-                const targetInput = document.getElementById(targetInputId);
-                if (!targetInput) return;
+                if (window.AndroidDownloadBridge && typeof window.AndroidDownloadBridge.startVoiceInput === 'function') {
+                    window._voiceTargetInputId = targetInputId;
+                    window._voiceActiveBtn = btnEl || null;
+                    if (btnEl) btnEl.classList.add('mic-active');
+                    showToast('માઈક ચાલુ છે... ગુજરાતીમાં બોલો 🎤');
+                    try {
+                        window.AndroidDownloadBridge.startVoiceInput('gu-IN', targetInputId);
+                        return;
+                    } catch (err) {
+                        if (btnEl) btnEl.classList.remove('mic-active');
+                    }
+                }
+
+                // 2. Web Speech API with language fallback & clear error reasons
+                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                if (!SpeechRecognition) {
+                    showToast('આ APK/બ્રાઉઝરમાં બોલીને લખવાની સુવિધા નથી. કીબોર્ડ વાપરો.');
+                    return;
+                }
 
                 if (activeRecognition) {
                     try { activeRecognition.stop(); } catch (e) {}
                     activeRecognition = null;
                 }
-
                 document.querySelectorAll('.mic-btn').forEach(b => b.classList.remove('mic-active'));
 
-                try {
-                    const recognition = new SpeechRecognition();
-                    recognition.lang = 'gu-IN';
-                    recognition.interimResults = false;
-                    recognition.maxAlternatives = 1;
-                    activeRecognition = recognition;
+                const langQueue = ['gu-IN', 'hi-IN', 'en-IN'];
+                let langIdx = 0;
 
-                    btnEl.classList.add('mic-active');
-                    showToast('માઈક ચાલુ છે... ગુજરાતીમાં બોલો 🎤');
+                const runSession = () => {
+                    try {
+                        const recognition = new SpeechRecognition();
+                        recognition.lang = langQueue[langIdx];
+                        recognition.interimResults = false;
+                        recognition.maxAlternatives = 1;
+                        activeRecognition = recognition;
 
-                    recognition.onresult = function (event) {
-                        const transcript = event.results[0][0].transcript.trim();
-                        if (transcript) {
-                            const existing = targetInput.value.trim();
-                            targetInput.value = existing ? (existing + ' ' + transcript) : transcript;
-                            targetInput.dispatchEvent(new Event('input', { bubbles: true }));
-                            if (activeKbTargetEl === targetInput) { activeKbCursorPos = targetInput.value.length; updateKbLivePreview(); }
-                            showToast('લખાઈ ગયું: ' + transcript);
-                        }
-                    };
+                        if (btnEl) btnEl.classList.add('mic-active');
+                        showToast(`માઈક ચાલુ છે (${langQueue[langIdx]})... બોલો 🎤`);
 
-                    recognition.onerror = function () {
-                        showToast('અવાજ સ્પષ્ટ સંભળાયો નથી, ફરી પ્રયત્ન કરો.');
-                    };
+                        let gotResult = false;
+                        recognition.onresult = function (event) {
+                            gotResult = true;
+                            const transcript = event.results && event.results[0] && event.results[0][0]
+                                ? event.results[0][0].transcript
+                                : '';
+                            if (transcript) {
+                                applyVoiceTranscript(targetInput, transcript);
+                            }
+                        };
 
-                    recognition.onend = function () {
-                        btnEl.classList.remove('mic-active');
-                        activeRecognition = null;
-                    };
+                        recognition.onerror = function (event) {
+                            const errCode = (event && event.error) ? event.error : 'unknown';
+                            if (!gotResult && (errCode === 'language-not-supported' || errCode === 'network') && langIdx < langQueue.length - 1) {
+                                langIdx += 1;
+                                try { recognition.stop(); } catch (e) {}
+                                runSession();
+                                return;
+                            }
+                            const messages = {
+                                'not-allowed': 'માઈક પરવાનગી બંધ છે. ફોન/એપ સેટિંગ્સમાં Microphone ચાલુ કરો.',
+                                'service-not-allowed': 'સ્પીચ સર્વિસ બંધ છે. Google Speech Services તપાસો.',
+                                'audio-capture': 'માઈક મળ્યું નથી. બીજી એપ માઈક વાપરી રહી છે કે કેમ તપાસો.',
+                                'no-speech': 'કોઈ અવાજ સંભળાયો નથી, ફરી સ્પષ્ટ બોલો.',
+                                'network': 'વોઈસ ટાઈપિંગ માટે ઈન્ટરનેટ/Google સર્વિસ જરૂરી છે.'
+                            };
+                            showToast(messages[errCode] || `વોઈસ ભૂલ (${errCode}), ફરી પ્રયત્ન કરો.`);
+                        };
 
-                    recognition.start();
-                } catch (err) {
-                    btnEl.classList.remove('mic-active');
-                    showToast('માઈક શરૂ કરવામાં મુશ્કેલી આવી.');
-                }
+                        recognition.onend = function () {
+                            if (btnEl) btnEl.classList.remove('mic-active');
+                            activeRecognition = null;
+                        };
+
+                        recognition.start();
+                    } catch (err) {
+                        if (btnEl) btnEl.classList.remove('mic-active');
+                        showToast('માઈક શરૂ કરવામાં મુશ્કેલી આવી.');
+                    }
+                };
+
+                runSession();
             }
 
-            // ===================================================================
+            window.onNativeVoiceResult = function (targetInputId, transcript) {
+                document.querySelectorAll('.mic-btn').forEach(b => b.classList.remove('mic-active'));
+                const el = document.getElementById(targetInputId || window._voiceTargetInputId || '');
+                applyVoiceTranscript(el, transcript);
+            };
+
+            window.onNativeVoiceError = function (errMsg) {
+                document.querySelectorAll('.mic-btn').forEach(b => b.classList.remove('mic-active'));
+                showToast(errMsg || 'વોઈસ ટાઈપિંગ થઈ શક્યું નથી.');
+            };
+
+                        // ===================================================================
             // NATIVE ANDROID PLUGIN HELPERS (PRINT/PDF, JSON/CSV DOWNLOAD & SHARE)
             // ===================================================================
             function getMswNativePlugin() {
