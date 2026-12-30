@@ -4485,12 +4485,49 @@ input::placeholder, textarea::placeholder {
                 const clean = (transcript || '').trim();
                 if (!clean || !targetInput) return;
                 const existing = (targetInput.value || '').trim();
-                targetInput.value = existing ? (existing + ' ' + clean) : clean;
-                targetInput.dispatchEvent(new Event('input', { bubbles: true }));
-                if (activeKbTargetEl === targetInput) {
-                    activeKbCursorPos = targetInput.value.length;
-                    updateKbLivePreview();
+                const nextVal = existing ? (existing + ' ' + clean) : clean;
+
+                const hadReadonly = targetInput.hasAttribute('readonly');
+                if (hadReadonly) targetInput.removeAttribute('readonly');
+
+                try {
+                    const proto = targetInput.tagName === 'TEXTAREA'
+                        ? window.HTMLTextAreaElement.prototype
+                        : window.HTMLInputElement.prototype;
+                    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+                    if (desc && typeof desc.set === 'function') {
+                        desc.set.call(targetInput, nextVal);
+                    } else {
+                        targetInput.value = nextVal;
+                    }
+                } catch (err) {
+                    targetInput.value = nextVal;
                 }
+
+                if (hadReadonly && inbuiltKbEnabled) {
+                    targetInput.setAttribute('readonly', 'readonly');
+                }
+
+                targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+                targetInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+                if (targetInput.id === 'villageInput') {
+                    checkNewVillageReminder();
+                } else if (targetInput.id === 'amountInput') {
+                    syncQuickAmountHighlight();
+                }
+
+                activeKbTargetEl = targetInput;
+                activeKbCursorPos = nextVal.length;
+                syncNativeSelectionCursor(targetInput);
+                updateKbLivePreview();
+                updateFloatingInputCaret();
+
+                try {
+                    targetInput.style.opacity = '0.99';
+                    requestAnimationFrame(() => { targetInput.style.opacity = '1'; });
+                } catch (err) {}
+
                 showToast('લખાઈ ગયું: ' + clean);
             }
 
